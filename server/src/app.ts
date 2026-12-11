@@ -29,6 +29,8 @@ app.use(
       paths: [
         "req.headers.authorization",
         "req.headers.cookie",
+        "res.headers['set-auth-token']",
+        "res.headers['set-cookie']",
         "req.headers['x-access-token']",
       ],
       censor: "[REDACTED]",
