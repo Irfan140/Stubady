@@ -111,8 +111,20 @@ export const completePdfUpload = async (
   let metadata;
   try {
     metadata = await headObject(source.storage_path);
-  } catch {
-    throw new HttpError(422, "PDF upload was not found in storage");
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.name === "NotFound" || err.name === "NoSuchKey")
+    ) {
+      throw new HttpError(
+        422,
+        "PDF upload is missing. Choose the PDF again to upload it.",
+      );
+    }
+    throw new HttpError(
+      503,
+      "Unable to check PDF storage. Try again in a moment.",
+    );
   }
 
   if (!metadata.ContentLength || metadata.ContentLength > MAX_PDF_SIZE_BYTES) {
@@ -134,7 +146,7 @@ export const completePdfUpload = async (
       status: SOURCE_STATUSES.failed,
       error_message: "Queue unavailable; retry processing",
     });
-    return { source: await getSource(userId, sourceId), jobId: undefined };
+    throw new HttpError(503, "Queue unavailable; please retry processing.");
   }
 };
 
@@ -174,6 +186,13 @@ export const retryProcessing = async (
   sourceId: string,
 ): Promise<{ jobId: string | undefined }> => {
   const source = await getSource(userId, sourceId);
+  if (
+    source.type === SOURCE_TYPES.pdf &&
+    source.status === SOURCE_STATUSES.pending
+  ) {
+    const { jobId } = await completePdfUpload(userId, sourceId);
+    return { jobId };
+  }
   const staleProcessing =
     source.status === SOURCE_STATUSES.processing &&
     Date.now() - source.updated_at.getTime() > STALE_PROCESSING_MS;

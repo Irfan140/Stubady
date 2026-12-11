@@ -63,7 +63,13 @@ export async function uploadFileToPresignedUrl(input: {
       },
     );
     if (!result || result.status < 200 || result.status >= 300) {
-      throw new Error(`File upload failed (${result?.status ?? "unknown"})`);
+      const storageCode = result?.body?.match(
+        /<Code>([A-Za-z0-9_-]+)<\/Code>/,
+      )?.[1];
+      const status = [result?.status, storageCode].filter(Boolean).join(", ");
+      throw new Error(
+        `PDF upload to storage failed (${status || "no response"}). Choose the PDF again to retry.`,
+      );
     }
   } finally {
     if (onAbort) input.signal?.removeEventListener("abort", onAbort);

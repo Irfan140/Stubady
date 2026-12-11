@@ -498,7 +498,9 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
         : palette.warning;
   const statusLabel =
     item.status === "pending"
-      ? "Queued"
+      ? item.type === "pdf"
+        ? "Pending"
+        : "Queued"
       : item.status === "processing"
         ? "Processing"
         : item.status === "ready"
@@ -525,7 +527,9 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
           {active ? (
             <Text style={styles.rowMeta}>
               {item.status === "pending"
-                ? "Waiting to be processed…"
+                ? item.type === "pdf"
+                  ? "Waiting for upload completion or processing…"
+                  : "Waiting to be processed…"
                 : "Extracting content and preparing study tools…"}
             </Text>
           ) : null}
