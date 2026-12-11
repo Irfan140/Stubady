@@ -42,6 +42,13 @@ export default function StudyHome() {
   const { user } = useSessionUser();
   const setsQuery = useStudySets();
 
+  if (setsQuery.isPending && setsQuery.isPaused)
+    return (
+      <ErrorState
+        message="You're offline. Reconnect to load your study sets."
+        onRetry={() => void setsQuery.refetch()}
+      />
+    );
   if (setsQuery.isPending) return <LoadingState label="Lighting your desk…" />;
   if (setsQuery.isError)
     return (

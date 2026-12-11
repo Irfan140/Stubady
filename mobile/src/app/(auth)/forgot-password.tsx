@@ -123,7 +123,7 @@ export default function ForgotPassword() {
       });
       if (error) throw error;
       hapticSuccess();
-      router.replace("/(app)/(tabs)");
+      router.replace("/(auth)/sign-in");
     } catch (e) {
       hapticError();
       setError(message(e));

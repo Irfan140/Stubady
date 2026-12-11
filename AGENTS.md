@@ -106,6 +106,7 @@ Profiles in `mobile/eas.json` (development/preview/production).
 
 ## Rules
 
+- When asked to commit, group related changes and use professional Conventional Commit messages. Start with the appropriate type, add a scope when helpful, and write a concise imperative subject, such as `fix(mobile): restore the session after Google sign-in` or `docs: clarify local setup`. Use `fix` for bug fixes, `feat` for features, and `chore` for maintenance.
 - Each package owns its lint/format — `server/eslint.config.js` / `server/.prettierrc`, `mobile/eslint.config.js` / `mobile/.prettierrc`, and `web/.oxlintrc.json` (oxlint, no prettier) are independent (no root delegation).
 - Do not use `yarn`/`pnpm add` — use `npx --prefix mobile expo install` (mobile) or `bun add` (server) and verify SDK compatibility.
 - Keep lockfiles per package (`server/bun.lock`, `mobile/package-lock.json`); do not delete.
