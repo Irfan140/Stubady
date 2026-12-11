@@ -17,6 +17,8 @@ export const r2Config = {
 
 export const r2Client = new S3Client({
   region: "auto",
+  // The phone supplies the PDF after signing, so its checksum is unknown here.
+  requestChecksumCalculation: "WHEN_REQUIRED",
   endpoint: env.r2Endpoint,
   forcePathStyle: false,
   credentials: {
