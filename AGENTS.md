@@ -2,6 +2,8 @@
 
 Independent packages: `server` (Bun + Express + Prisma + pgvector/Redis/BullMQ/LangChain), `mobile` (Expo 55 + React Native + Expo Router + Better Auth, Node + npm), and `web` (Vite + React + Tailwind marketing site, Bun + oxlint). No workspaces — each folder is standalone with its own package manager.
 
+For interface changes, reuse the mobile theme in `mobile/src/theme.ts` or the web styles in `web/src/index.css`, according to the package you are editing.
+
 ## Project Structure — Independent Packages (No Bun Workspaces)
 
 ```
@@ -37,7 +39,7 @@ npm run --prefix mobile format
 bun run --cwd web lint               # oxlint inside web/ (uses web/.oxlintrc.json; no prettier)
 bun run --cwd web build              # tsc -b + vite build (also typechecks web)
 
-bun run --cwd server dev
+bun run --cwd server dev:api
 bun run --cwd server dev:worker     # ingestion worker (separate process; run alongside dev)
 npm run --prefix mobile start
 bun run --cwd web dev

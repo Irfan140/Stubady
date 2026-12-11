@@ -23,6 +23,10 @@ Stubady is an AI study companion that turns your own materials into an interacti
 - **Smart Flashcards** — Create revision decks from your sources with AI-generated question-and-answer cards.
 - **Conversation History** — Keep every chat thread with paginated history and quick access to past sources.
 
+## Interface styles
+
+The Expo app defines its shared theme in [mobile/src/theme.ts](mobile/src/theme.ts). The marketing site keeps its global styles in [web/src/index.css](web/src/index.css).
+
 ## Tech Stack
 
 **Server**
