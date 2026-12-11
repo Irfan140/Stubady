@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Image } from "expo-image";
-import { Link, useRouter } from "expo-router";
+import { Link } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useState } from "react";
@@ -46,7 +46,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const { palette, isDark } = useTheme();
   const ui = useUiStyles();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const isSignUp = mode === "sign-up";
   const [verificationRequired, setVerificationRequired] = useState(false);
@@ -166,7 +165,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       }
       setFinishing(true);
       hapticSuccess();
-      router.replace("/(app)/(tabs)");
     } catch (error) {
       setFinishing(false);
       hapticError();
@@ -185,7 +183,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       clearPendingVerificationEmail();
       setFinishing(true);
       hapticSuccess();
-      router.replace("/(app)/(tabs)");
     } catch (error) {
       setFinishing(false);
       hapticError();

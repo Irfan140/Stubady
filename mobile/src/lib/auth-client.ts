@@ -43,11 +43,22 @@ export const authClient = createAuthClient({
     emailOTPClient(),
   ],
   fetchOptions: {
+    onRequest: async (ctx) => {
+      const path = new URL(ctx.url).pathname;
+      if (path.endsWith("/get-session") || path.endsWith("/sign-out")) {
+        const token = await getBearerToken();
+        if (token) ctx.headers.set("Authorization", `Bearer ${token}`);
+      }
+    },
     onSuccess: (ctx) => {
       // Bearer plugin: every sign-in/sign-up response carries the session
       // bearer token here. Capture it for `Authorization: Bearer` API calls.
-      const token = ctx.response.headers.get("set-auth-token");
-      if (token) saveBearerToken(token);
+      const token =
+        ctx.response.headers.get("set-auth-token") ??
+        (new URL(ctx.request.url).pathname.endsWith("/sign-in/social")
+          ? ctx.data?.token
+          : null);
+      if (typeof token === "string" && token) saveBearerToken(token);
     },
   },
 });

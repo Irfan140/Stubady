@@ -4,7 +4,6 @@ import {
   isSuccessResponse,
 } from "@react-native-google-signin/google-signin";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -41,9 +40,7 @@ export function GoogleSignInButton({
 }) {
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [finishing, setFinishing] = useState(false);
   if (Platform.OS !== "ios" && Platform.OS !== "android") return null;
   const onPress = async () => {
     hapticLight();
@@ -70,11 +67,15 @@ export function GoogleSignInButton({
         idToken: { token: response.data.idToken },
       });
       if (error) throw error;
-      setFinishing(true);
+      const session = authClient.$store.atoms.session;
+      await session.get().refetch();
+      if (!session.get().data?.user) {
+        throw new Error(
+          "Your session could not be loaded. Please try signing in again.",
+        );
+      }
       hapticSuccess();
-      router.replace("/(app)/(tabs)");
     } catch (error) {
-      setFinishing(false);
       const e = error as { code?: string; message?: string };
       if (e.code !== "SIGN_IN_CANCELLED" && e.code !== "-5") {
         hapticError();
@@ -118,14 +119,6 @@ export function GoogleSignInButton({
           <View style={styles.line} />
         </View>
       ) : null}
-      {finishing ? (
-        <View style={styles.transition}>
-          <ActivityIndicator size="large" color={palette.primary} />
-          <Text style={styles.transitionTitle}>
-            Opening your study space...
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -167,12 +160,4 @@ const makeStyles = (palette: Palette) =>
       fontWeight: "600",
       letterSpacing: 0.2,
     },
-    transition: {
-      ...StyleSheet.absoluteFillObject,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-      backgroundColor: `${palette.bg}F5`,
-    },
-    transitionTitle: { color: palette.ink, fontSize: 17, fontWeight: "800" },
   });

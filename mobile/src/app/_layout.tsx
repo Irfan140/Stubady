@@ -1,12 +1,8 @@
-import {
-  onlineManager,
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query";
+import { onlineManager } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
-import { Stack, useRootNavigationState } from "expo-router";
+import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,32 +25,21 @@ import { useIsSignedIn } from "@/lib/auth-client";
 import { useTheme } from "@/stores/theme-store";
 import { radius, type, type Palette } from "@/theme";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
-    mutations: { retry: 0 },
-  },
-});
-
 onlineManager.setEventListener((setOnline) =>
-  NetInfo.addEventListener((state) => setOnline(Boolean(state.isConnected))),
+  NetInfo.addEventListener((state) => setOnline(state.isConnected !== false)),
 );
 
-// Keep the native splash visible until the session + router are ready, so
-// the initial "/" hop never flashes a blank screen after login. Pure JS —
-// OTA-safe.
+// Keep the splash visible while restoring the session on launch.
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const { isDark } = useTheme();
   return (
-    <QueryClientProvider client={queryClient}>
-      <SafeAreaProvider>
-        <StatusBar style={isDark ? "light" : "dark"} />
-        <RootNavigator />
-        <UpdateBanner />
-      </SafeAreaProvider>
-    </QueryClientProvider>
+    <SafeAreaProvider>
+      <StatusBar style={isDark ? "light" : "dark"} />
+      <RootNavigator />
+      <UpdateBanner />
+    </SafeAreaProvider>
   );
 }
 
@@ -158,33 +143,13 @@ function UpdateBanner() {
 function RootNavigator() {
   const { isSignedIn, isPending } = useIsSignedIn();
   const { palette } = useTheme();
-  const navigationState = useRootNavigationState();
-  const wasSignedIn = useRef<boolean | null>(null);
-
-  // Wipe cached API data only when the signed-in STATE flips (login or
-  // logout). Clearing on every session-object refresh cancels in-flight
-  // queries and re-shows loaders even though nothing auth-wise changed.
   useEffect(() => {
-    if (isPending) return;
-    if (wasSignedIn.current === null) {
-      wasSignedIn.current = isSignedIn;
-      return;
-    }
-    if (wasSignedIn.current !== isSignedIn) {
-      wasSignedIn.current = isSignedIn;
-      queryClient.clear();
-    }
-  }, [isPending, isSignedIn]);
-
-  const ready = !isPending && navigationState?.key != null;
-
-  useEffect(() => {
-    if (ready) {
+    if (!isPending) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [ready]);
+  }, [isPending]);
 
-  if (!ready) {
+  if (isPending) {
     return (
       <View
         style={{
@@ -201,8 +166,6 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: "minimal" }}>
-      {/* Initial route — headerless splash that instantly redirects. */}
-      <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Protected guard={!isSignedIn}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       </Stack.Protected>
