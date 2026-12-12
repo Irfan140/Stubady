@@ -1,6 +1,4 @@
 import {
-  CHUNK_OVERLAP,
-  CHUNK_SIZE,
   EMBED_BATCH_SIZE,
   MAX_CHUNKS,
   SOURCE_STATUSES,
@@ -18,23 +16,11 @@ import {
   type SourceRecord,
 } from "../repositories/sources.repositories";
 import { HttpError } from "../utils/http-error.utils";
+import { chunkText, replaceNullBytes } from "../utils/source-text.utils";
 import { extractPdfText } from "./pdf.services";
 import { fetchWebText } from "./web.services";
 
-export const chunkText = (text: string): string[] => {
-  const normalized = text.replace(/\s+/g, " ").trim();
-  if (!normalized) return [];
-
-  const chunks: string[] = [];
-  let start = 0;
-  while (start < normalized.length) {
-    const end = Math.min(start + CHUNK_SIZE, normalized.length);
-    chunks.push(normalized.slice(start, end));
-    if (end === normalized.length) break;
-    start = end - CHUNK_OVERLAP;
-  }
-  return chunks;
-};
+export { chunkText };
 
 const resolveSourceText = async (source: SourceRecord): Promise<string> => {
   switch (source.type) {
@@ -48,7 +34,7 @@ const resolveSourceText = async (source: SourceRecord): Promise<string> => {
     case "web": {
       if (source.fetched_content) return source.fetched_content;
       if (!source.url) throw new Error("Web source missing url");
-      const text = await fetchWebText(source.url);
+      const text = replaceNullBytes(await fetchWebText(source.url));
       await updateSource(source.id, { fetched_content: text });
       return text;
     }
@@ -71,7 +57,7 @@ const embedInBatches = async (chunks: string[]): Promise<number[][]> => {
 const markFailed = async (sourceId: string, message: string): Promise<void> => {
   await updateSource(sourceId, {
     status: SOURCE_STATUSES.failed,
-    error_message: message,
+    error_message: replaceNullBytes(message),
   });
 };
 
