@@ -1,9 +1,5 @@
 # Stubady
 
-<p align="center">
-  <img src="./.github/assets/feature graphic.png" alt="Stubady feature graphic"/>
-</p>
-
 Stubady is an AI study companion that turns your own materials into an interactive learning experience. Upload PDFs, paste notes, or add web links and chat with an assistant that answers only from what you've provided. It is built to make revision faster, more focused, and actually personal to your content.
 
 ## Screenshots
@@ -11,8 +7,15 @@ Stubady is an AI study companion that turns your own materials into an interacti
 <p align="center">
   <img src="./.github/assets/Home.png" width="32.8%" alt="Home Screen" />
   <img src="./.github/assets/source.png" width="32.8%" alt="Add Source Screen" />
-  <img src="./.github/assets/study_set.png" width="32.8%" alt="StudySet Screen" />
+  <img src="./.github/assets/chat.png" width="32.8%" alt="StudySet Screen" />
 </p>
+
+## Architecture
+
+<p align="center">
+  <img src="./.github/assets/architecture.png" alt="Stubady architecture"/>
+</p>
+
 
 ## Features
 
@@ -62,9 +65,3 @@ The Expo app defines its shared theme in [mobile/src/theme.ts](mobile/src/theme.
 - EAS Build + EAS Update
 - Docker Compose
 
-
-## Architecture
-
-<p align="center">
-  <img src="./.github/assets/architecture.png" alt="Stubady architecture"/>
-</p>
