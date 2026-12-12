@@ -292,10 +292,12 @@ export function TabHeading({
  */
 export function TopBar({
   title,
+  subtitle,
   action,
   onBack,
 }: {
   title: string;
+  subtitle?: string;
   action?: ReactNode;
   onBack?: () => void;
 }) {
@@ -323,9 +325,16 @@ export function TopBar({
           size={22}
         />
       </Pressable>
-      <Text numberOfLines={1} style={styles.topBarTitle}>
-        {title}
-      </Text>
+      <View style={styles.topBarHeading}>
+        <Text numberOfLines={1} style={styles.topBarTitle}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text numberOfLines={1} style={styles.topBarSubtitle}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
       <View style={styles.topBarAction}>{action}</View>
     </View>
   );
@@ -657,8 +666,13 @@ const createUiStyles = (palette: Palette) =>
       borderColor: palette.line,
     },
     topBarButtonPressed: { opacity: 0.7, transform: [{ scale: 0.94 }] },
+    topBarHeading: { flex: 1, gap: 2 },
+    topBarSubtitle: {
+      ...type.caption,
+      textAlign: "center",
+      color: palette.muted,
+    },
     topBarTitle: {
-      flex: 1,
       color: palette.ink,
       ...type.h3,
       fontSize: 18,

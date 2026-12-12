@@ -87,6 +87,7 @@ export type Summary = z.infer<typeof summarySchema>;
 export type Deck = z.infer<typeof deckSchema>;
 export type DeckWithCards = z.infer<typeof deckWithCardsSchema>;
 export type Message = z.infer<typeof messageSchema>;
+export type ChatSource = z.infer<typeof chatSourceSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
 export type ChatStreamEvent =
   | { type: "token"; text: string }

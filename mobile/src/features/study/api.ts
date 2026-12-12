@@ -6,7 +6,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { z } from "zod";
 
 import { AI_REQUEST_TIMEOUT_MS } from "@/constants/api.constants";
@@ -441,12 +441,11 @@ export function useMessages(conversationId: string) {
     getNextPageParam: (last) => last.nextCursor,
     enabled: Boolean(conversationId),
   });
-  return {
-    ...query,
-    items: (query.data?.pages.flatMap((item) => item.data) ?? []).sort(
-      (a, b) => (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0),
-    ),
-  };
+  const items = useMemo(
+    () => (query.data?.pages.flatMap((page) => page.data) ?? []).reverse(),
+    [query.data],
+  );
+  return { ...query, items };
 }
 
 export type ActivityItem = {
@@ -583,12 +582,7 @@ export function useSetsActivity(sets: { id: string; title: string }[]) {
 export function useSendMessage(conversationId: string) {
   const getToken = useBearerToken();
   const client = useQueryClient();
-  const [streamingReply, setStreamingReply] = useState("");
   const streamController = useRef<AbortController | null>(null);
-  // Tokens can arrive dozens of times per second; painting every one makes
-  // the whole screen churn. Accumulate and flush to UI at most ~8x/sec —
-  // `done` always flushes the final text so nothing gets stuck.
-  const lastFlush = useRef(0);
   useEffect(
     () => () => {
       streamController.current?.abort();
@@ -596,13 +590,19 @@ export function useSendMessage(conversationId: string) {
     [],
   );
   const mutation = useMutation({
-    mutationFn: async (message: string) => {
+    mutationFn: async ({
+      message,
+      onText,
+    }: {
+      message: string;
+      onText: (value: string) => void;
+    }) => {
       streamController.current?.abort();
       const controller = new AbortController();
       streamController.current = controller;
-      setStreamingReply("");
+      let lastFlush = 0;
       let result = "";
-      let sources: unknown[] = [];
+      let answer: z.infer<typeof chatResultSchema> | undefined;
       try {
         await apiStreamRequest(
           getToken,
@@ -612,34 +612,32 @@ export function useSendMessage(conversationId: string) {
             if (event.type === "token") {
               result += event.text;
               const now = Date.now();
-              if (now - lastFlush.current > 120) {
-                lastFlush.current = now;
-                setStreamingReply(result);
+              if (now - lastFlush >= 65) {
+                lastFlush = now;
+                onText(result);
               }
             }
-            if (event.type === "sources") sources = event.sources;
             if (event.type === "done") {
-              result = event.reply;
-              sources = event.sources;
-              setStreamingReply(result);
+              answer = chatResultSchema.parse(event);
+              onText(answer.reply);
             }
             if (event.type === "error") throw new Error(event.error);
           },
           controller.signal,
         );
-        return chatResultSchema.parse({ reply: result, sources });
+        if (!answer)
+          throw new Error("The reply was interrupted. Please try again.");
+        return answer;
       } finally {
         if (streamController.current === controller)
           streamController.current = null;
       }
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({
+    onSettled: () => {
+      void client.invalidateQueries({
         queryKey: keys.messages(conversationId),
       });
-      setStreamingReply("");
     },
-    onError: () => setStreamingReply(""),
   });
-  return { ...mutation, streamingReply };
+  return mutation;
 }
