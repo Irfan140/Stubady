@@ -50,15 +50,10 @@ const config: ExpoConfig = {
     fallbackToCacheTimeout: 0,
   },
 
-  ios: {
-    icon: "./assets/expo.icon",
-  },
-
   android: {
     adaptiveIcon: {
-      backgroundColor: "#E6F4FE",
+      backgroundColor: "#EEEAFE",
       foregroundImage: "./assets/images/android-icon-foreground.png",
-      backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
 
@@ -78,12 +73,9 @@ const config: ExpoConfig = {
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#FFFFFF",
-
-        android: {
-          image: "./assets/images/splash-icon.png",
-          imageWidth: 76,
-        },
+        backgroundColor: "#EEEAFE",
+        image: "./assets/images/study-buddy.png",
+        imageWidth: 152,
       },
     ],
     // Native Google Sign-In (custom native code — needs a dev build, not
