@@ -508,9 +508,7 @@ export function useSetsActivity(sets: { id: string; title: string }[]) {
     })),
   });
   const all = [...conversationQueries, ...deckQueries, ...summaryQueries];
-  const refetch = () => {
-    void Promise.all(all.map((q) => q.refetch()));
-  };
+  const refetch = () => Promise.all(all.map((q) => q.refetch()));
   if (all.some((q) => q.isPending)) {
     return {
       isPending: true as boolean,
@@ -539,7 +537,7 @@ export function useSetsActivity(sets: { id: string; title: string }[]) {
         setId: set.id,
         setTitle: set.title,
         title: "Study chat",
-        detail: "Asked about this set's material",
+        detail: c.preview ?? "",
         date: c.updatedAt ?? c.createdAt ?? null,
         targetId: c.id,
       });
@@ -561,10 +559,7 @@ export function useSetsActivity(sets: { id: string; title: string }[]) {
         setId: set.id,
         setTitle: set.title,
         title: "Summary",
-        detail: s.content
-          .replace(/^#{1,6}\s*/gm, "")
-          .slice(0, 90)
-          .trim(),
+        detail: s.content.slice(0, 240),
         date: s.createdAt ?? null,
         targetId: s.id,
       });
@@ -579,7 +574,7 @@ export function useSetsActivity(sets: { id: string; title: string }[]) {
   };
 }
 
-export function useSendMessage(conversationId: string) {
+export function useSendMessage(conversationId: string, studySetId: string) {
   const getToken = useBearerToken();
   const client = useQueryClient();
   const streamController = useRef<AbortController | null>(null);
@@ -636,6 +631,9 @@ export function useSendMessage(conversationId: string) {
     onSettled: () => {
       void client.invalidateQueries({
         queryKey: keys.messages(conversationId),
+      });
+      void client.invalidateQueries({
+        queryKey: keys.conversations(studySetId),
       });
     },
   });

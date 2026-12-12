@@ -135,7 +135,7 @@ function Conversation({ id, studySetId }: { id: string; studySetId: string }) {
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const insets = useSafeAreaInsets();
   const messages = useMessages(id);
-  const send = useSendMessage(id);
+  const send = useSendMessage(id, studySetId);
   const set = useStudySet(studySetId);
   const sources = useSources(studySetId);
   const [turns, setTurns] = useState<LocalTurn[]>([]);
