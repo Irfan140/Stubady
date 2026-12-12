@@ -1,4 +1,5 @@
 import { Prisma } from "../../generated/prisma/client";
+import { CHAT_ROLES } from "../constants/chat.constants";
 import { prisma } from "../lib/prisma";
 
 export type ConversationRecord = {
@@ -86,6 +87,7 @@ export const createConversation = async (input: {
 export type ConversationListItem = ConversationRecord & {
   createdAt: Date;
   updatedAt: Date;
+  preview: string | null;
 };
 
 export const listConversationsForUser = async (
@@ -95,7 +97,18 @@ export const listConversationsForUser = async (
 ): Promise<ConversationListItem[]> => {
   const rows = await prisma.conversation.findMany({
     where: { studySetId, userId },
-    select: { id: true, studySetId: true, createdAt: true, updatedAt: true },
+    select: {
+      id: true,
+      studySetId: true,
+      createdAt: true,
+      updatedAt: true,
+      messages: {
+        where: { role: CHAT_ROLES.user },
+        orderBy: { createdAt: "asc" },
+        select: { content: true },
+        take: 1,
+      },
+    },
     orderBy: { updatedAt: "desc" },
     take: pagination.limit + 1,
     skip: pagination.offset,
@@ -105,6 +118,10 @@ export const listConversationsForUser = async (
     study_set_id: row.studySetId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    preview:
+      Array.from(row.messages[0]?.content.trim().replace(/\s+/g, " ") ?? "")
+        .slice(0, 140)
+        .join("") || null,
   }));
 };
 

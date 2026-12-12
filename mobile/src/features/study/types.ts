@@ -50,6 +50,7 @@ export const messageSchema = z.object({
 export const conversationSchema = z.object({
   id: z.string(),
   study_set_id: z.string(),
+  preview: z.string().nullish(),
   createdAt: z.coerce.date().optional(),
   updatedAt: z.coerce.date().optional(),
 });

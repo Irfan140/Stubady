@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -353,11 +354,13 @@ export function Segmented<T extends string>({
   ariaLabel: string;
 }) {
   const styles = useUiStyles();
+  const { width, fontScale } = useWindowDimensions();
+  const twoRows = options.length === 4 && width / fontScale < 310;
   return (
     <View
       accessibilityRole="tablist"
       accessibilityLabel={ariaLabel}
-      style={styles.segmented}
+      style={[styles.segmented, twoRows && styles.segmentedWrap]}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -366,7 +369,7 @@ export function Segmented<T extends string>({
             key={option.value}
             accessibilityRole="tab"
             accessibilityLabel={option.label}
-            accessibilityState={{ selected }}
+            aria-selected={selected}
             onPress={() => {
               if (!selected) {
                 hapticSelection();
@@ -375,6 +378,7 @@ export function Segmented<T extends string>({
             }}
             style={({ pressed }) => [
               styles.segment,
+              twoRows && styles.segmentWide,
               selected && styles.segmentSelected,
               pressed && !selected && styles.segmentPressed,
             ]}
@@ -695,12 +699,15 @@ const createUiStyles = (palette: Palette) =>
     segment: {
       flexGrow: 1,
       flexShrink: 1,
+      minWidth: 44,
       minHeight: 44,
       borderRadius: radius.md,
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 2,
     },
+    segmentedWrap: { flexWrap: "wrap" },
+    segmentWide: { flexBasis: "45%" },
     segmentSelected: { backgroundColor: palette.primarySoft },
     segmentPressed: { backgroundColor: palette.pool },
     segmentText: {

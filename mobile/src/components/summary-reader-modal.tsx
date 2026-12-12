@@ -13,15 +13,6 @@ import { MarkdownText } from "@/components/markdown-text";
 import { useTheme } from "@/stores/theme-store";
 import { shadow, type Palette } from "@/theme";
 
-export function getSummaryPreview(content: string) {
-  return content
-    .replace(/^#{1,6}\s*/gm, "")
-    .replace(/[*_`>~-]/g, "")
-    .replace(/\n+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 export function SummaryReaderModal({
   visible,
   title,

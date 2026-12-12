@@ -2,19 +2,18 @@ import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  getSummaryPreview,
-  SummaryReaderModal,
-} from "@/components/summary-reader-modal";
+import { SummaryReaderModal } from "@/components/summary-reader-modal";
 import {
   Button,
   ProgressLine,
@@ -45,7 +44,9 @@ import {
   useSummaries,
   useUpdateStudySet,
 } from "@/features/study/api";
+import { getSummaryPreview } from "@/features/study/activity";
 import { IntakeSheet } from "@/features/study/components/intake-sheet";
+import { SetCover, SourceStatus } from "@/features/study/components/set-cover";
 import {
   SourceIcon,
   sourceLabels,
@@ -57,7 +58,7 @@ import type {
   Source,
   Summary,
 } from "@/features/study/types";
-import { hapticMedium } from "@/lib/haptics";
+import { hapticLight, hapticMedium } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
 import { radius, type, type Palette } from "@/theme";
 
@@ -88,6 +89,8 @@ export default function StudySetHub() {
   const ui = useUiStyles();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const wrapTools = width / fontScale < 310;
 
   const [segment, setSegment] = useState<Segment>(
     section === "decks" ? "decks" : "sources",
@@ -146,7 +149,8 @@ export default function StudySetHub() {
       />
     );
 
-  const { total, ready, detail } = getSourceProgress(sources);
+  const progress = getSourceProgress(sources);
+  const { total, ready, detail } = progress;
   const canStudy = ready > 0;
 
   const startChat = () => {
@@ -173,9 +177,38 @@ export default function StudySetHub() {
     });
   };
 
-  const startPractice = () => {
-    setSegment("decks");
-  };
+  const tools = [
+    {
+      label: "Ask AI",
+      accessibilityLabel: "Ask AI about this set",
+      icon: { android: "auto_awesome", ios: "sparkles" },
+      backgroundColor: palette.primary,
+      color: palette.primaryInk,
+      disabled: !canStudy,
+      busy: askAi.isPending,
+      onPress: startChat,
+    },
+    {
+      label: "Summarize",
+      accessibilityLabel: "Generate a summary",
+      icon: { ios: "doc.text", android: "description" },
+      backgroundColor: palette.accentSoft,
+      color: palette.accent,
+      disabled: !canStudy,
+      busy: generateSummary.isPending,
+      onPress: startSummary,
+    },
+    {
+      label: "Practice",
+      accessibilityLabel: "Practice with flashcards",
+      icon: { ios: "square.stack.3d.up", android: "style" },
+      backgroundColor: palette.successSoft,
+      color: palette.success,
+      disabled: false,
+      busy: false,
+      onPress: () => setSegment("decks"),
+    },
+  ] as const;
 
   const confirmDelete = () =>
     Alert.alert(
@@ -205,14 +238,14 @@ export default function StudySetHub() {
           {
             paddingTop: 10,
             paddingBottom: Math.max(insets.bottom, 24),
-            gap: 12,
+            gap: 0,
           },
         ]}
         stickyHeaderIndices={[1]}
       >
         <View style={styles.heading}>
           <TopBar
-            title={set.data.title}
+            title="Study set"
             action={
               <Pressable
                 accessibilityRole="button"
@@ -232,104 +265,86 @@ export default function StudySetHub() {
               </Pressable>
             }
           />
-          {total > 0 ? (
-            <ProgressLine ready={ready} total={total} caption={detail} />
-          ) : (
-            <Text style={styles.hint}>
-              {sources.isSuccess
-                ? "Add a source to start chatting and making flashcards."
-                : detail}
-            </Text>
-          )}
+          <View style={styles.identity}>
+            <SetCover id={id} />
+            <View style={styles.identityCopy}>
+              <Text
+                accessibilityRole="header"
+                style={styles.setTitle}
+                numberOfLines={3}
+              >
+                {set.data.title}
+              </Text>
+              {total > ready && !progress.failed ? (
+                <ProgressLine ready={ready} total={total} caption={detail} />
+              ) : (
+                <SourceStatus progress={progress} />
+              )}
+            </View>
+          </View>
+
+          <View style={styles.actionBar}>
+            {tools.map((tool, index) => (
+              <Pressable
+                key={tool.label}
+                accessibilityRole="button"
+                accessibilityLabel={tool.accessibilityLabel}
+                accessibilityState={{
+                  disabled: tool.disabled || tool.busy,
+                  busy: tool.busy,
+                }}
+                disabled={tool.disabled || tool.busy}
+                onPress={tool.onPress}
+                style={({ pressed }) => [
+                  styles.action,
+                  { backgroundColor: tool.backgroundColor },
+                  wrapTools && index === 0 && styles.wideAction,
+                  tool.disabled && styles.actionDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {tool.busy ? (
+                  <ActivityIndicator color={tool.color} size="small" />
+                ) : (
+                  <SymbolView
+                    name={tool.icon}
+                    tintColor={tool.color}
+                    size={25}
+                  />
+                )}
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={[
+                    styles.actionText,
+                    { color: index === 0 ? palette.primaryInk : palette.ink },
+                  ]}
+                >
+                  {tool.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
 
-        <View style={styles.actionBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ask AI about this set"
-            accessibilityState={{ disabled: !canStudy || askAi.isPending }}
-            disabled={!canStudy || askAi.isPending}
-            onPress={startChat}
-            style={({ pressed }) => [
-              styles.actionPrimary,
-              (!canStudy || askAi.isPending) && styles.actionDisabled,
-              pressed && canStudy && styles.pressed,
-            ]}
-          >
-            <SymbolView
-              name={{ android: "auto_awesome", ios: "sparkles" }}
-              tintColor={palette.primaryInk}
-              size={22}
+        {/* Native sticky headers move the direct child's styles onto a wrapper. */}
+        <View>
+          <View style={styles.tabs}>
+            <Segmented<Segment>
+              ariaLabel="Study set sections"
+              value={segment}
+              onChange={setSegment}
+              options={[
+                { value: "sources", label: "Sources" },
+                { value: "chats", label: "Chats" },
+                { value: "decks", label: "Decks" },
+                { value: "summaries", label: "Summaries" },
+              ]}
             />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={styles.actionPrimaryText}
-            >
-              {askAi.isPending ? "Opening…" : "Ask AI"}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Generate a summary"
-            disabled={!canStudy || generateSummary.isPending}
-            onPress={startSummary}
-            style={({ pressed }) => [
-              styles.actionGhost,
-              (!canStudy || generateSummary.isPending) && styles.actionDisabled,
-              pressed && styles.pressed,
-            ]}
-          >
-            <SymbolView
-              name={{ ios: "doc.text", android: "description" }}
-              size={22}
-              tintColor={palette.accent}
-            />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={styles.actionGhostText}
-            >
-              {generateSummary.isPending ? "Writing…" : "Summarize"}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Practice with flashcards"
-            onPress={startPractice}
-            style={({ pressed }) => [
-              styles.actionGhost,
-              pressed && styles.pressed,
-            ]}
-          >
-            <SymbolView
-              name={{ ios: "square.stack.3d.up", android: "style" }}
-              size={22}
-              tintColor={palette.success}
-            />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={styles.actionGhostText}
-            >
-              Practice
-            </Text>
-          </Pressable>
+          </View>
         </View>
 
-        <View style={styles.body}>
-          <Segmented<Segment>
-            ariaLabel="Study set sections"
-            value={segment}
-            onChange={setSegment}
-            options={[
-              { value: "sources", label: "Sources" },
-              { value: "chats", label: "Chats" },
-              { value: "decks", label: "Decks" },
-              { value: "summaries", label: "Summaries" },
-            ]}
-          />
-
+        <View>
           {segment === "sources" ? (
             <SourcesSegment studySetId={id} onAdd={() => setIntakeOpen(true)} />
           ) : segment === "chats" ? (
@@ -462,7 +477,48 @@ function RenameSheet({
   );
 }
 
-/* ------------------------------- segments ------------------------------- */
+function AddAction({
+  label,
+  onPress,
+  disabled,
+  busy,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  const { palette } = useTheme();
+  const styles = useMemo(() => makeStyles(palette), [palette]);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || busy, busy }}
+      disabled={disabled || busy}
+      onPress={() => {
+        hapticLight();
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.addAction,
+        disabled && styles.actionDisabled,
+        pressed && styles.pressed,
+      ]}
+    >
+      {busy ? (
+        <ActivityIndicator size="small" color={palette.primary} />
+      ) : (
+        <SymbolView
+          name={{ ios: "plus", android: "add" }}
+          size={20}
+          tintColor={palette.primary}
+        />
+      )}
+      <Text style={styles.addLabel}>{label}</Text>
+    </Pressable>
+  );
+}
 
 function SourcesSegment({
   studySetId,
@@ -486,17 +542,7 @@ function SourcesSegment({
     );
   return (
     <View style={styles.segment}>
-      <Button
-        title="Add source"
-        icon={
-          <SymbolView
-            name={{ ios: "plus", android: "add" }}
-            size={20}
-            tintColor={palette.primaryInk}
-          />
-        }
-        onPress={onAdd}
-      />
+      <AddAction label="Add source" onPress={onAdd} />
       {sources.items.length === 0 ? (
         <EmptyState
           icon={
@@ -550,10 +596,14 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
             {preview || sourceName}
           </Text>
           <View style={styles.statusWrap}>
-            <View
-              style={[styles.statusDot, { backgroundColor: statusColor }]}
-            />
-            <Text style={styles.statusText}>{statusLabel}</Text>
+            <View style={styles.statusLabel}>
+              <View
+                style={[styles.statusDot, { backgroundColor: statusColor }]}
+              />
+              <Text style={[styles.statusText, { color: statusColor }]}>
+                {statusLabel}
+              </Text>
+            </View>
             <Text style={styles.rowMeta} numberOfLines={1}>
               {item.type === "pdf"
                 ? formatDateTime(item.updated_at)
@@ -585,14 +635,14 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
             )
           }
           style={({ pressed }) => [
-            styles.trashButton,
+            styles.deleteHit,
             pressed && styles.pressed,
             remove.isPending && styles.actionDisabled,
           ]}
         >
           <SymbolView
             name={{ ios: "trash", android: "delete" }}
-            tintColor={palette.danger}
+            tintColor={palette.muted}
             size={20}
           />
         </Pressable>
@@ -646,10 +696,10 @@ function ChatsSegment({
     );
   return (
     <View style={styles.segment}>
-      <Button
-        title={creating ? "Opening…" : "+ New chat"}
-        variant="secondary"
-        disabled={!canStudy || creating}
+      <AddAction
+        label={creating ? "Opening…" : "New chat"}
+        disabled={!canStudy}
+        busy={creating}
         onPress={onNew}
       />
       {query.items.length === 0 ? (
@@ -686,7 +736,7 @@ function ChatRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Resume conversation ${index + 1}`}
+      accessibilityLabel={`Resume ${item.preview || "conversation " + (index + 1)}`}
       onPress={() =>
         router.push({
           pathname: "/(app)/chat/[id]",
@@ -695,12 +745,21 @@ function ChatRow({
       }
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
+      <View style={[styles.rowIcon, { backgroundColor: palette.primarySoft }]}>
+        <SymbolView
+          name={{ ios: "bubble.left", android: "chat_bubble" }}
+          tintColor={palette.primary}
+          size={21}
+        />
+      </View>
       <View style={styles.rowMain}>
+        <Text style={styles.rowBody} numberOfLines={2}>
+          {item.preview || "Study chat"}
+        </Text>
         <Text style={styles.rowMeta}>
           {formatDateTime(item.updatedAt ?? item.createdAt) ||
             `Chat ${index + 1}`}
         </Text>
-        <Text style={styles.rowBody}>Study chat</Text>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -732,7 +791,7 @@ function ChatRow({
       >
         <SymbolView
           name={{ ios: "trash", android: "delete" }}
-          tintColor={palette.danger}
+          tintColor={palette.muted}
           size={18}
         />
       </Pressable>
@@ -849,13 +908,20 @@ function DeckRow({ item, studySetId }: { item: Deck; studySetId: string }) {
       }
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
+      <View style={[styles.rowIcon, { backgroundColor: palette.successSoft }]}>
+        <SymbolView
+          name={{ ios: "square.stack.3d.up", android: "style" }}
+          tintColor={palette.success}
+          size={21}
+        />
+      </View>
       <View style={styles.rowMain}>
-        <Text style={styles.rowMeta}>{formatDateTime(item.createdAt)}</Text>
         <Text style={styles.rowBody} numberOfLines={2}>
           {item.title}
         </Text>
         <Text style={styles.rowMeta}>
-          {item.cardCount} {item.cardCount === 1 ? "card" : "cards"} · Review ›
+          {item.cardCount} {item.cardCount === 1 ? "card" : "cards"}
+          {item.createdAt ? ` · ${formatDateTime(item.createdAt)}` : ""}
         </Text>
       </View>
       <SymbolView
@@ -896,11 +962,10 @@ function SummariesSegment({
     );
   return (
     <View style={styles.segment}>
-      <Button
-        title={generating ? "Writing summary…" : "+ New summary"}
-        variant="secondary"
+      <AddAction
+        label={generating ? "Writing summary…" : "New summary"}
         disabled={!canStudy}
-        loading={generating}
+        busy={generating}
         onPress={onGenerate}
       />
       {query.items.length === 0 && !generating ? (
@@ -914,7 +979,6 @@ function SummariesSegment({
             key={item.id}
             item={item}
             index={query.items.length - index}
-            studySetId={studySetId}
             deleting={remove.isPending}
             onDelete={() =>
               Alert.alert(
@@ -953,19 +1017,16 @@ function SummariesSegment({
 function SummaryRow({
   item,
   index,
-  studySetId,
   deleting,
   onDelete,
   onOpen,
 }: {
   item: Summary;
   index: number;
-  studySetId: string;
   deleting: boolean;
   onDelete: () => void;
   onOpen: () => void;
 }) {
-  void studySetId;
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   return (
@@ -975,12 +1036,19 @@ function SummaryRow({
       onPress={onOpen}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
+      <View style={[styles.rowIcon, { backgroundColor: palette.accentSoft }]}>
+        <SymbolView
+          name={{ ios: "doc.text", android: "description" }}
+          tintColor={palette.accent}
+          size={21}
+        />
+      </View>
       <View style={styles.rowMain}>
-        <Text style={styles.rowMeta}>
-          {formatDateTime(item.createdAt) || `Summary ${index}`}
-        </Text>
         <Text style={styles.rowBody} numberOfLines={3}>
           {getSummaryPreview(item.content)}
+        </Text>
+        <Text style={styles.rowMeta}>
+          {formatDateTime(item.createdAt) || `Summary ${index}`}
         </Text>
       </View>
       <Pressable
@@ -993,7 +1061,7 @@ function SummaryRow({
       >
         <SymbolView
           name={{ ios: "trash", android: "delete" }}
-          tintColor={palette.danger}
+          tintColor={palette.muted}
           size={18}
         />
       </Pressable>
@@ -1003,42 +1071,44 @@ function SummaryRow({
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    heading: { gap: 10 },
-    hint: { color: palette.muted, fontSize: 14, lineHeight: 20 },
-    actionBar: {
-      flexDirection: "row",
+    heading: { gap: 20, paddingBottom: 8 },
+    identity: { flexDirection: "row", alignItems: "center", gap: 16 },
+    identityCopy: { flex: 1, gap: 6 },
+    setTitle: { ...type.title, color: palette.ink },
+    actionBar: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+    action: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
       gap: 8,
+      minHeight: 84,
+      paddingHorizontal: 3,
+      paddingVertical: 12,
+      borderRadius: radius.lg,
+    },
+    wideAction: { flexBasis: "100%", flexDirection: "row", minHeight: 54 },
+    actionText: { ...type.h3, fontSize: 14, textAlign: "center" },
+    actionDisabled: { opacity: 0.5 },
+    pressed: { opacity: 0.72 },
+    tabs: { paddingVertical: 14, backgroundColor: palette.bg },
+    segment: { gap: 12 },
+    addAction: {
+      minHeight: 48,
+      borderRadius: radius.md,
+      backgroundColor: palette.primarySoft,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
       paddingVertical: 8,
-      backgroundColor: palette.bg,
+      paddingHorizontal: 12,
     },
-    actionPrimary: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      minHeight: 78,
-      paddingHorizontal: 4,
-      borderRadius: radius.md,
-      backgroundColor: palette.primary,
+    addLabel: {
+      ...type.h3,
+      color: palette.primaryDeep,
+      fontSize: 15,
+      flexShrink: 1,
     },
-    actionGhost: {
-      gap: 6,
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      minHeight: 78,
-      paddingHorizontal: 4,
-      borderRadius: radius.md,
-      backgroundColor: palette.surface,
-      borderWidth: 1,
-      borderColor: palette.line,
-    },
-    actionPrimaryText: { ...type.h3, fontSize: 14, color: palette.primaryInk },
-    actionGhostText: { ...type.h3, fontSize: 14, color: palette.ink },
-    actionDisabled: { opacity: 0.45 },
-    pressed: { opacity: 0.75 },
-    body: { gap: 12 },
-    segment: { gap: 10 },
     menuButton: {
       width: 44,
       height: 44,
@@ -1073,13 +1143,13 @@ const makeStyles = (palette: Palette) =>
       columnGap: 6,
       rowGap: 2,
     },
+    statusLabel: { flexDirection: "row", alignItems: "center", gap: 5 },
     statusDot: { width: 8, height: 8, borderRadius: 4 },
-    statusText: { color: palette.body, fontSize: 12, fontWeight: "700" },
+    statusText: { fontSize: 12, fontWeight: "700" },
     rowBody: {
       color: palette.ink,
-      fontSize: 15,
+      ...type.h3,
       lineHeight: 22,
-      fontWeight: "600",
     },
     rowMeta: {
       color: palette.muted,
@@ -1088,7 +1158,7 @@ const makeStyles = (palette: Palette) =>
       flexShrink: 1,
     },
     rowError: { color: palette.danger, fontSize: 13, lineHeight: 18 },
-    trashButton: {
+    rowIcon: {
       width: 44,
       height: 44,
       borderRadius: radius.md,
