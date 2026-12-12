@@ -70,12 +70,13 @@ function App() {
     <div className="flex min-h-screen flex-col bg-paper text-ink antialiased">
       <a
         href="#content"
+        onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
         Skip to content
       </a>
       <SiteHeader route={route === "unknown" ? "home" : route} />
-      <div id="content" className="flex-1">
+      <div id="content" tabIndex={-1} className="flex-1 outline-none">
         {route === "privacy" ? (
           <Privacy />
         ) : route === "delete-account" ? (
