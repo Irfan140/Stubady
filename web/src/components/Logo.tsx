@@ -1,24 +1,8 @@
-import icon from "../assets/icon.png";
-
-export function Logo({ size = 32 }: { size?: number }) {
+export function Logo() {
   return (
-    <span className="inline-flex items-center gap-2.5">
-      <span
-        className="inline-flex items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5"
-        style={{ width: size, height: size }}
-        aria-hidden="true"
-      >
-        <img
-          src={icon}
-          alt=""
-          width={size}
-          height={size}
-          className="h-full w-full object-contain p-[5px]"
-        />
-      </span>
-      <span className="text-[19px] font-bold tracking-tight text-ink">
-        Stubady
-      </span>
-    </span>
+    <a href="#/" onClick={() => window.scrollTo({ top: 0 })} aria-label="Stubady home" className="inline-flex shrink-0 items-center gap-1 text-[21px] min-[360px]:gap-2 min-[360px]:text-[26px] font-extrabold tracking-[-.06em]">
+      <img src="/favicon.png" width="42" height="42" alt="" />
+      Stubady
+    </a>
   );
 }

@@ -4,7 +4,7 @@ export type ParsedHash =
   | { route: Route; section?: string }
   | { route: "unknown" };
 
-const HOME_SECTIONS = ["why", "tools", "how", "data", "architecture"];
+const HOME_SECTIONS = ["why", "tools", "how", "data", "architecture", "faq"];
 
 /**
  * Hash truth table (static host, no rewrites):
@@ -75,7 +75,7 @@ export function scrollToSection(id: string): boolean {
   const el = document.getElementById(id);
   if (!el) return false;
   requestAnimationFrame(() => {
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.scrollIntoView({ block: "start" });
   });
   return true;
 }
