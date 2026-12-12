@@ -1,175 +1,271 @@
-import { useMemo, type ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import type { MarkedToken, Token, Tokens } from "marked";
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  Alert,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { useTheme } from "@/stores/theme-store";
-import type { Palette } from "@/theme";
+import { radius, type, type Palette } from "@/theme";
+import { markdownTokens, webLink } from "./markdown";
 
-function inlineMarkdown(
-  value: string,
-  styles: ReturnType<typeof makeStyles>,
-): ReactNode[] {
-  return value
-    .split(/(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g)
-    .filter(Boolean)
-    .map((part, index) => {
-      if (
-        (part.startsWith("**") && part.endsWith("**")) ||
-        (part.startsWith("__") && part.endsWith("__"))
-      )
+type Styles = ReturnType<typeof makeStyles>;
+
+function inline(tokens: Token[], styles: Styles): ReactNode {
+  return tokens.map((token, index) => {
+    const part = token as MarkedToken;
+    switch (part.type) {
+      case "strong":
+      case "em":
+      case "del":
         return (
-          <Text key={index} style={styles.strong}>
-            {part.slice(2, -2)}
+          <Text key={index} style={styles[part.type]}>
+            {inline(part.tokens, styles)}
           </Text>
         );
-      if (part.startsWith("`") && part.endsWith("`"))
+      case "codespan":
         return (
           <Text key={index} style={styles.code}>
-            {part.slice(1, -1)}
+            {part.text}
           </Text>
         );
-      if (
-        (part.startsWith("*") && part.endsWith("*")) ||
-        (part.startsWith("_") && part.endsWith("_"))
-      )
+      case "br":
+        return "\n";
+      case "link": {
+        const href = webLink(part.href);
+        const label = inline(part.tokens, styles);
+        if (!href) return label;
         return (
-          <Text key={index} style={styles.emphasis}>
-            {part.slice(1, -1)}
+          <Text
+            key={index}
+            accessibilityRole="link"
+            style={styles.link}
+            onPress={() =>
+              void Linking.openURL(href).catch(() =>
+                Alert.alert("Couldn’t open link"),
+              )
+            }
+          >
+            {label}
           </Text>
         );
-      return <Text key={index}>{part}</Text>;
-    });
+      }
+      case "image":
+        return part.text;
+      case "escape":
+        return part.text;
+      case "html":
+        return /^<br\s*\/?>$/i.test(part.text) ? "\n" : part.text;
+      case "checkbox":
+        return null;
+      case "text":
+        return part.tokens ? inline(part.tokens, styles) : part.text;
+      default:
+        return part.raw;
+    }
+  });
 }
 
-export function MarkdownText({ children }: { children: string }) {
+function Table({ table, styles }: { table: Tokens.Table; styles: Styles }) {
+  const [width, setWidth] = useState(0);
+  const columnWidth = Math.max(90, (width - 2) / table.header.length);
+  return (
+    <ScrollView
+      horizontal
+      style={styles.table}
+      nestedScrollEnabled
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+    >
+      <View>
+        {[table.header, ...table.rows].map((cells, index) => (
+          <View
+            key={index}
+            style={[styles.tableRow, index === 0 && styles.tableHeader]}
+          >
+            {cells.map((cell, column) => (
+              <Text
+                key={column}
+                selectable
+                style={[
+                  styles.cell,
+                  { width: columnWidth, textAlign: cell.align ?? "left" },
+                  cell.header && styles.strong,
+                ]}
+              >
+                {inline(cell.tokens, styles)}
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function blocks(tokens: Token[], styles: Styles): ReactNode {
+  return tokens.map((token, index) => {
+    const block = token as MarkedToken;
+    switch (block.type) {
+      case "def":
+      case "space":
+      case "checkbox":
+        return null;
+      case "heading":
+        return (
+          <Text
+            key={index}
+            accessibilityRole="header"
+            selectable
+            style={[styles.heading, block.depth > 1 && styles.subheading]}
+          >
+            {inline(block.tokens, styles)}
+          </Text>
+        );
+      case "list":
+        return (
+          <View key={index} style={styles.list}>
+            {block.items.map((item, i) => (
+              <View key={i} style={styles.row}>
+                <Text style={styles.marker}>
+                  {item.task
+                    ? item.checked
+                      ? "☑"
+                      : "☐"
+                    : block.ordered
+                      ? `${Number(block.start) + i}.`
+                      : "•"}
+                </Text>
+                <View style={styles.listItem}>
+                  {blocks(item.tokens, styles)}
+                </View>
+              </View>
+            ))}
+          </View>
+        );
+      case "blockquote":
+        return (
+          <View key={index} style={styles.quote}>
+            {blocks(block.tokens, styles)}
+          </View>
+        );
+      case "code":
+        return (
+          <View key={index} style={styles.codeBlock}>
+            {block.lang ? (
+              <Text style={styles.language}>{block.lang}</Text>
+            ) : null}
+            <ScrollView horizontal nestedScrollEnabled>
+              <Text selectable style={styles.codeText}>
+                {block.text}
+              </Text>
+            </ScrollView>
+          </View>
+        );
+      case "hr":
+        return <View key={index} style={styles.rule} />;
+      case "table":
+        return <Table key={index} table={block} styles={styles} />;
+      case "text":
+      case "paragraph":
+        return (
+          <Text key={index} selectable style={styles.paragraph}>
+            {block.tokens ? inline(block.tokens, styles) : block.text}
+          </Text>
+        );
+      default:
+        return (
+          <Text key={index} selectable style={styles.paragraph}>
+            {block.raw}
+          </Text>
+        );
+    }
+  });
+}
+
+export function MarkdownText({
+  children,
+  streaming = false,
+}: {
+  children: string;
+  streaming?: boolean;
+}) {
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const lines = children.replace(/\r\n/g, "\n").split("\n");
-  const blocks: ReactNode[] = [];
-  let paragraph: string[] = [];
-  let code: string[] | null = null;
-
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    blocks.push(
-      <Text key={`p-${blocks.length}`} style={styles.paragraph} selectable>
-        {inlineMarkdown(paragraph.join(" "), styles)}
-      </Text>,
-    );
-    paragraph = [];
-  };
-
-  lines.forEach((line, index) => {
-    if (line.trim().startsWith("```")) {
-      if (code) {
-        blocks.push(
-          <Text key={`code-${index}`} style={styles.codeBlock} selectable>
-            {code.join("\n")}
-          </Text>,
-        );
-        code = null;
-      } else {
-        flushParagraph();
-        code = [];
-      }
-      return;
-    }
-    if (code) {
-      code.push(line);
-      return;
-    }
-    const heading = line.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      flushParagraph();
-      blocks.push(
-        <Text
-          key={`h-${index}`}
-          style={[styles.heading, heading[1].length > 1 && styles.subheading]}
-          selectable
-        >
-          {inlineMarkdown(heading[2], styles)}
-        </Text>,
-      );
-      return;
-    }
-    const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
-    if (bullet) {
-      flushParagraph();
-      blocks.push(
-        <View key={`b-${index}`} style={styles.listRow}>
-          <Text style={styles.bullet}>•</Text>
-          <Text style={styles.listText} selectable>
-            {inlineMarkdown(bullet[1], styles)}
-          </Text>
-        </View>,
-      );
-      return;
-    }
-    const ordered = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
-    if (ordered) {
-      flushParagraph();
-      blocks.push(
-        <View key={`o-${index}`} style={styles.listRow}>
-          <Text style={styles.number}>{ordered[1]}.</Text>
-          <Text style={styles.listText} selectable>
-            {inlineMarkdown(ordered[2], styles)}
-          </Text>
-        </View>,
-      );
-      return;
-    }
-    if (!line.trim()) {
-      flushParagraph();
-      return;
-    }
-    paragraph.push(line.trim());
-  });
-
-  const unfinishedCode = code as string[] | null;
-  if (unfinishedCode)
-    blocks.push(
-      <Text key="unclosed-code" style={styles.codeBlock} selectable>
-        {unfinishedCode.join("\n")}
-      </Text>,
-    );
-  flushParagraph();
-  return <View style={styles.container}>{blocks}</View>;
+  const tokens = useMemo(
+    () => markdownTokens(children, streaming),
+    [children, streaming],
+  );
+  return <View style={styles.container}>{blocks(tokens, styles)}</View>;
 }
 
+const mono = Platform.OS === "ios" ? "Menlo" : "monospace";
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    container: { gap: 10 },
-    paragraph: { color: palette.body, fontSize: 16, lineHeight: 25 },
-    heading: {
-      color: palette.ink,
-      fontSize: 23,
-      lineHeight: 30,
-      fontWeight: "800",
-    },
-    subheading: { fontSize: 19, lineHeight: 26 },
-    strong: { fontWeight: "800" },
-    emphasis: { fontStyle: "italic" },
+    container: { gap: 13 },
+    paragraph: { color: palette.ink, fontSize: 16, lineHeight: 25 },
+    heading: { ...type.h2, fontSize: 22, lineHeight: 29, color: palette.ink },
+    subheading: { fontSize: 18, lineHeight: 25 },
+    strong: { fontWeight: "700", color: palette.ink },
+    em: { fontStyle: "italic" },
+    del: { textDecorationLine: "line-through" },
+    link: { color: palette.primaryDeep, textDecorationLine: "underline" },
     code: {
-      color: "#BE185D",
-      backgroundColor: "#FCE7F3",
-      fontFamily: "monospace",
+      color: palette.primaryDeep,
+      backgroundColor: palette.primarySoft,
+      fontFamily: mono,
+      fontSize: 14,
     },
     codeBlock: {
-      color: "#E2E8F0",
-      backgroundColor: "#0F172A",
-      borderRadius: 10,
-      padding: 12,
-      fontFamily: "monospace",
-      fontSize: 13,
-      lineHeight: 20,
+      backgroundColor: palette.pool,
+      borderRadius: radius.md,
+      padding: 14,
+      gap: 8,
     },
-    listRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
-    bullet: { color: palette.primary, fontSize: 20, lineHeight: 25 },
-    number: {
+    language: { color: palette.muted, fontSize: 12, fontWeight: "600" },
+    codeText: {
+      color: palette.ink,
+      fontFamily: mono,
+      fontSize: 14,
+      lineHeight: 21,
+    },
+    list: { gap: 9 },
+    row: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
+    listItem: { flex: 1, gap: 8 },
+    marker: {
       color: palette.primary,
-      fontSize: 15,
+      fontSize: 16,
       lineHeight: 25,
       fontWeight: "700",
-      minWidth: 22,
+      minWidth: 16,
+      textAlign: "center",
     },
-    listText: { flex: 1, color: palette.body, fontSize: 16, lineHeight: 25 },
+    quote: {
+      borderLeftWidth: 3,
+      borderLeftColor: palette.primary,
+      paddingLeft: 14,
+      gap: 8,
+    },
+    rule: { backgroundColor: palette.line, height: 1 },
+    table: {
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: palette.line,
+    },
+    tableHeader: { backgroundColor: palette.primarySoft },
+    tableRow: {
+      flexDirection: "row",
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.line,
+    },
+    cell: {
+      fontSize: 14,
+      lineHeight: 21,
+      color: palette.body,
+      padding: 8,
+    },
   });

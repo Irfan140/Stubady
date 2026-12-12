@@ -1,11 +1,10 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { Controller, useForm, useWatch, type Control } from "react-hook-form";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,34 +12,28 @@ import {
   Text,
   TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { z } from "zod";
+import { createStore } from "zustand";
 
-import {
-  Chip,
-  ErrorState,
-  LoadingState,
-  TopBar,
-  useUiStyles,
-} from "@/components/ui";
+import { ErrorState, LoadingState, TopBar } from "@/components/ui";
 import {
   useMessages,
   useSendMessage,
   useSources,
   useStudySet,
 } from "@/features/study/api";
-import type { Message } from "@/features/study/types";
+import {
+  chatHistory,
+  type ChatRow,
+  type LocalTurn,
+} from "@/features/study/chat-history";
+import { ChatMessage } from "@/features/study/components/chat-message";
 import { hapticLight } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
 import { radius, shadow, type, type Palette } from "@/theme";
-
-const schema = z.object({
-  message: z.string().trim().min(1, "Ask a question"),
-});
-
-type ChatSource = { id: string; content: string; similarity: number };
-type ChatMessage = Message & { sources?: ChatSource[] };
 
 const STARTERS = [
   "Summarize the key ideas in my sources",
@@ -48,295 +41,215 @@ const STARTERS = [
   "What should I focus on for revision?",
 ];
 
-function formatTime(value: Message["createdAt"]) {
-  try {
-    if (value == null) return "";
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  } catch {
-    return "";
-  }
-}
-
-const ChatBubble = memo(function ChatBubble({ item }: { item: ChatMessage }) {
-  const { palette } = useTheme();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
-  const isUser = item.role === "user";
-  return (
-    <View style={[styles.messageRow, isUser && styles.userRow]}>
-      {!isUser ? (
-        <View style={styles.assistantAvatar}>
-          <SymbolView
-            name={{ android: "auto_awesome", ios: "sparkles" }}
-            tintColor={palette.primary}
-            size={16}
-          />
-        </View>
-      ) : null}
-      <View
-        style={[
-          styles.bubble,
-          isUser ? styles.userBubble : styles.assistantBubble,
-        ]}
-      >
-        <Text style={[styles.role, isUser && styles.userRole]}>
-          {isUser ? "You" : "Stubady"}
-          {formatTime(item.createdAt)
-            ? `  ·  ${formatTime(item.createdAt)}`
-            : ""}
-        </Text>
-        <Text selectable style={[styles.message, isUser && styles.userMessage]}>
-          {item.content}
-          {item.id === "streaming-reply" ? (
-            <Text style={styles.cursor}> ▍</Text>
-          ) : null}
-        </Text>
-        {!isUser && item.sources && item.sources.length > 0 ? (
-          <View style={styles.sources}>
-            <Text style={styles.sourcesLabel}>
-              Grounded in {item.sources.length}{" "}
-              {item.sources.length === 1 ? "source" : "sources"}
-            </Text>
-            <View style={styles.sourceChips}>
-              {item.sources.slice(0, 3).map((source) => (
-                <Chip
-                  key={source.id}
-                  label={source.content.replace(/\s+/g, " ").slice(0, 64)}
-                />
-              ))}
-            </View>
-          </View>
-        ) : null}
-      </View>
-    </View>
-  );
-});
-
-const Composer = memo(function Composer({
-  control,
-  isPending,
-  bottomInset,
+function Composer({
+  pending,
   onSend,
 }: {
-  control: Control<{ message: string }>;
-  isPending: boolean;
-  bottomInset: number;
-  onSend: () => void;
+  pending: boolean;
+  onSend: (message: string) => Promise<boolean>;
 }) {
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  // Watched here (not in Chat) so the input stays steady while the AI
-  // streams above it.
-  const draft = useWatch({ control, name: "message" });
-  const canSend = draft.trim().length > 0 && !isPending;
+  const [draft, setDraft] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
+  const insets = useSafeAreaInsets();
+  const canSend = !!draft.trim() && !pending;
+  useEffect(() => {
+    const show = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKeyboardVisible(true),
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setKeyboardVisible(false),
+    );
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  const submit = async () => {
+    if (!canSend) return;
+    setDraft("");
+    const sent = await onSend(draft.trim());
+    if (!sent) setDraft((current) => current || draft);
+  };
+
   return (
-    <View style={[styles.composer, { paddingBottom: bottomInset }]}>
-      <Controller
-        control={control}
-        name="message"
-        render={({ field, fieldState }) => (
-          <View style={styles.inputWrap}>
-            <View
-              style={[
-                styles.inputBox,
-                fieldState.error && styles.inputBoxError,
-              ]}
-            >
-              <TextInput
-                multiline
-                style={styles.input}
-                placeholder="Ask about your notes…"
-                placeholderTextColor={palette.faint}
-                value={field.value}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                returnKeyType="send"
-                blurOnSubmit={false}
-                onSubmitEditing={onSend}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Send message"
-                accessibilityState={{ disabled: !canSend }}
-                disabled={!canSend}
-                hitSlop={8}
-                onPress={onSend}
-                style={({ pressed }) => [
-                  styles.sendButton,
-                  !canSend && styles.sendButtonDisabled,
-                  pressed && canSend && styles.sendButtonPressed,
-                ]}
-              >
-                {isPending ? (
-                  <ActivityIndicator size="small" color={palette.primaryInk} />
-                ) : (
-                  <SymbolView
-                    name={{ android: "arrow_upward", ios: "arrow.up" }}
-                    tintColor={palette.primaryInk}
-                    size={20}
-                  />
-                )}
-              </Pressable>
-            </View>
-            {fieldState.error?.message ? (
-              <Text style={styles.error}>{fieldState.error.message}</Text>
-            ) : null}
-          </View>
-        )}
-      />
+    <View
+      style={[
+        styles.composer,
+        { paddingBottom: keyboardVisible ? 10 : Math.max(insets.bottom, 12) },
+      ]}
+    >
+      <View style={[styles.inputBox, focused && styles.inputFocused]}>
+        <TextInput
+          multiline
+          numberOfLines={Platform.OS === "web" ? 1 : undefined}
+          accessibilityLabel="Message Stubady"
+          placeholder="Ask about your sources…"
+          placeholderTextColor={palette.muted}
+          selectionColor={palette.primary}
+          style={styles.input}
+          value={draft}
+          onChangeText={setDraft}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          returnKeyType="send"
+          submitBehavior="submit"
+          onSubmitEditing={submit}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={pending ? "Generating answer" : "Send message"}
+          accessibilityState={{ disabled: !canSend, busy: pending }}
+          disabled={!canSend}
+          onPress={submit}
+          style={({ pressed }) => [
+            styles.sendButton,
+            !canSend && styles.sendDisabled,
+            pressed && canSend && styles.pressed,
+          ]}
+        >
+          {pending ? (
+            <ActivityIndicator size="small" color={palette.primary} />
+          ) : (
+            <SymbolView
+              name={{ android: "arrow_upward", ios: "arrow.up" }}
+              tintColor={canSend ? palette.primaryInk : palette.primary}
+              size={22}
+            />
+          )}
+        </Pressable>
+      </View>
     </View>
   );
-});
+}
 
-export default function Chat() {
+function Conversation({ id, studySetId }: { id: string; studySetId: string }) {
   const { palette } = useTheme();
-  const ui = useUiStyles();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const { id, studySetId } = useLocalSearchParams<{
-    id: string;
-    studySetId: string;
-  }>();
   const insets = useSafeAreaInsets();
   const messages = useMessages(id);
   const send = useSendMessage(id);
   const set = useStudySet(studySetId);
   const sources = useSources(studySetId);
-  const form = useForm<{ message: string }>({
-    resolver: zodResolver(schema),
-    defaultValues: { message: "" },
-  });
-  const [optimisticMessages, setOptimisticMessages] = useState<ChatMessage[]>(
-    [],
+  const [turns, setTurns] = useState<LocalTurn[]>([]);
+  const sending = useRef(false);
+  const rows = useMemo(
+    () => chatHistory(messages.items, turns),
+    [messages.items, turns],
   );
-  // Sources arrive with the send result, not with persisted history. Keyed
-  // by reply text so the fresh reply keeps its citations after refetch.
-  const [freshSources, setFreshSources] = useState<
-    Record<string, ChatSource[]>
-  >({});
+  const list = useRef<FlatList<ChatRow>>(null);
+  const following = useRef(true);
+  const dragging = useRef(false);
+  const lastOffset = useRef(0);
+  const [showJump, setShowJump] = useState(false);
 
-  // Drop optimistic copies once the server echo arrives — keyed on content so
-  // a slow refetch never makes a sent message flicker away.
-  useEffect(() => {
-    if (optimisticMessages.length === 0) return;
-    const allPersisted = optimisticMessages.every((optimistic) =>
-      messages.items.some(
-        (item) =>
-          item.role === optimistic.role && item.content === optimistic.content,
-      ),
-    );
-    if (allPersisted) setOptimisticMessages([]);
-  }, [messages.items, optimisticMessages]);
+  const jumpToLatest = () => {
+    following.current = true;
+    setShowJump(false);
+    list.current?.scrollToEnd({ animated: true });
+  };
 
-  const displayMessages = useMemo<ChatMessage[]>(() => {
-    const merged: ChatMessage[] = messages.items.map((item) => ({
-      ...item,
-      sources:
-        item.role === "assistant" ? freshSources[item.content] : undefined,
-    }));
-    for (const message of optimisticMessages) {
-      const alreadyPersisted = merged.some(
-        (item) =>
-          item.role === message.role && item.content === message.content,
-      );
-      if (!alreadyPersisted) merged.push(message);
+  const onScroll = ({
+    nativeEvent,
+  }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+    const gap = contentSize.height - layoutMeasurement.height - contentOffset.y;
+    // Momentum and mouse-wheel scrolling can continue outside a drag.
+    if (contentOffset.y < lastOffset.current && gap > 36)
+      following.current = false;
+    lastOffset.current = contentOffset.y;
+    if (following.current) return;
+    if (!dragging.current && gap < 36) {
+      following.current = true;
+      setShowJump(false);
+    } else if (gap > 80 !== showJump) {
+      setShowJump(gap > 80);
     }
-    if (send.streamingReply) {
-      merged.push({
-        id: "streaming-reply",
-        role: "assistant",
-        content: send.streamingReply,
-        createdAt: new Date(),
-      });
-    }
-    return merged;
-  }, [messages.items, optimisticMessages, send.streamingReply, freshSources]);
+  };
 
-  // Inverted = newest at the visual bottom with no scroll-to-end timers, so
-  // streaming + keyboard stay smooth.
-  const invertedData = useMemo(
-    () => [...displayMessages].reverse(),
-    [displayMessages],
-  );
+  const followLatest = () => {
+    if (following.current && rows.length)
+      list.current?.scrollToEnd({ animated: send.isPending });
+  };
 
-  const submit = useCallback(
-    async ({ message }: { message: string }) => {
-      const text = message.trim();
-      if (!text || send.isPending) return;
-      hapticLight();
-      const optimisticMessage: ChatMessage = {
-        id: `optimistic-${Date.now()}`,
+  const submit = async (message: string) => {
+    if (sending.current || !message) return false;
+    sending.current = true;
+    hapticLight();
+    jumpToLatest();
+    const createdAt = new Date();
+    const key = createdAt.getTime();
+    const stream = createStore<string>(() => "");
+    const turn: LocalTurn = {
+      afterId: messages.items.at(-1)?.id,
+      question: {
+        id: `question-${key}`,
         role: "user",
-        content: text,
-        createdAt: new Date(),
-      };
-      setOptimisticMessages((current) => [...current, optimisticMessage]);
-      form.reset();
-      try {
-        const result = await send.mutateAsync(text);
-        setFreshSources((current) => ({
-          ...current,
-          [result.reply]: (result.sources ?? []) as ChatSource[],
-        }));
-        setOptimisticMessages([
-          optimisticMessage,
-          {
-            id: `optimistic-reply-${Date.now()}`,
-            role: "assistant",
-            content: result.reply,
-            createdAt: new Date(),
-            sources: (result.sources ?? []) as ChatSource[],
-          },
-        ]);
-      } catch {
-        setOptimisticMessages((current) =>
-          current.filter((item) => item.id !== optimisticMessage.id),
-        );
-      }
-    },
-    // mutateAsync is stable; isPending gates double-taps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [form, send.mutateAsync, send.isPending],
-  );
-
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = messages;
-  const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const handleSend = useCallback(() => {
-    void form.handleSubmit(submit)();
-  }, [form, submit]);
-  const askStarter = useCallback(
-    (starter: string) => {
-      form.setValue("message", starter);
-      void form.handleSubmit(submit)();
-    },
-    [form, submit],
-  );
+        content: message,
+        createdAt,
+      },
+      answer: {
+        id: `answer-${key}`,
+        role: "assistant",
+        content: "",
+        stream,
+        createdAt,
+      },
+    };
+    setTurns((current) => [...current, turn]);
+    try {
+      const result = await send.mutateAsync({
+        message,
+        onText: stream.setState,
+      });
+      setTurns((current) =>
+        current.map((item) =>
+          item === turn
+            ? {
+                ...turn,
+                answer: {
+                  ...turn.answer,
+                  content: result.reply,
+                  passages: result.sources,
+                  stream: undefined,
+                },
+              }
+            : item,
+        ),
+      );
+      return true;
+    } catch {
+      setTurns((current) => current.filter((item) => item !== turn));
+      return false;
+    } finally {
+      sending.current = false;
+    }
+  };
 
   if (messages.isPending) return <LoadingState label="Loading conversation…" />;
-  if (messages.isError)
+  if (messages.isError && !rows.length)
     return (
       <ErrorState
         message={messages.error.message}
-        onRetry={() => {
-          void messages.refetch();
-        }}
+        onRetry={() => void messages.refetch()}
       />
     );
 
-  const readyCount = sources.items.filter((s) => s.status === "ready").length;
-
+  const ready = sources.items.filter((s) => s.status === "ready").length;
   return (
-    <View style={ui.screen}>
-      <View
-        style={[
-          ui.content,
-          { paddingBottom: 12, paddingTop: insets.top + 6, gap: 6 },
-        ]}
-      >
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
+      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
         <TopBar
           title={set.data?.title ?? "Study chat"}
+          subtitle={
+            ready
+              ? `${ready} ${ready === 1 ? "source" : "sources"} ready`
+              : undefined
+          }
           onBack={() =>
             studySetId
               ? router.replace({
@@ -346,59 +259,65 @@ export default function Chat() {
               : router.back()
           }
         />
-        {readyCount > 0 ? (
-          <Text style={styles.context}>
-            {readyCount} {readyCount === 1 ? "source" : "sources"} ready
-          </Text>
-        ) : null}
       </View>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "android" ? "height" : "padding"}
-      >
+      <View style={styles.thread}>
         <FlatList
-          inverted
-          contentInsetAdjustmentBehavior="automatic"
-          automaticallyAdjustKeyboardInsets
+          ref={list}
+          data={rows}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <ChatMessage item={item} />}
+          contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          contentInsetAdjustmentBehavior="never"
           initialNumToRender={20}
-          maxToRenderPerBatch={12}
           windowSize={7}
-          updateCellsBatchingPeriod={50}
-          contentContainerStyle={[styles.listContent, { paddingBottom: 12 }]}
-          data={invertedData}
-          keyExtractor={(item) => item.id}
-          onEndReached={loadMore}
-          onEndReachedThreshold={0.4}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          onStartReached={() => {
+            if (
+              !following.current &&
+              messages.hasNextPage &&
+              !messages.isFetching
+            )
+              void messages.fetchNextPage();
+          }}
+          onStartReachedThreshold={0.4}
+          onScrollBeginDrag={() => {
+            dragging.current = true;
+            following.current = false;
+          }}
+          onScrollEndDrag={(event) => {
+            dragging.current = false;
+            onScroll(event);
+          }}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          onContentSizeChange={followLatest}
+          onLayout={followLatest}
           ListEmptyComponent={
-            <View style={styles.emptyWrap}>
+            <View style={styles.empty}>
               <View style={styles.emptyIcon}>
                 <SymbolView
-                  name={{
-                    android: "chat_bubble",
-                    ios: "bubble.left.and.bubble.right",
-                  }}
+                  name={{ android: "auto_awesome", ios: "sparkles" }}
                   tintColor={palette.primary}
-                  size={28}
+                  size={30}
                 />
               </View>
-              <Text style={styles.emptyTitle}>
-                What would you like to know?
-              </Text>
+              <Text style={styles.emptyTitle}>Ask Stubady</Text>
               <Text style={styles.emptyText}>
-                Ask a question about your sources or try one of these.
+                Ask a question about your study material or start with a
+                suggestion.
               </Text>
               <View style={styles.starters}>
                 {STARTERS.map((starter) => (
                   <Pressable
                     key={starter}
                     accessibilityRole="button"
-                    accessibilityLabel={`Ask: ${starter}`}
-                    onPress={() => askStarter(starter)}
+                    disabled={send.isPending}
+                    onPress={() => void submit(starter)}
                     style={({ pressed }) => [
                       styles.starter,
-                      pressed && styles.starterPressed,
+                      pressed && styles.pressed,
                     ]}
                   >
                     <Text style={styles.starterText}>{starter}</Text>
@@ -412,176 +331,139 @@ export default function Chat() {
               </View>
             </View>
           }
-          ListHeaderComponent={
-            send.isPending && !send.streamingReply ? (
-              <View style={styles.typingRow}>
-                <View style={styles.assistantAvatar}>
-                  <ActivityIndicator size="small" color={palette.primary} />
-                </View>
-                <View style={[styles.bubble, styles.assistantBubble]}>
-                  <Text style={styles.typingText}>Reading your sources…</Text>
-                </View>
-              </View>
-            ) : null
-          }
-          renderItem={({ item }) => <ChatBubble item={item} />}
         />
-        <Composer
-          control={form.control}
-          isPending={send.isPending}
-          bottomInset={Math.max(insets.bottom, 12)}
-          onSend={handleSend}
-        />
-        {send.isError ? (
-          <Text style={styles.sendError} selectable>
-            {send.error.message}
-          </Text>
+        {showJump ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Jump to latest message"
+            onPress={jumpToLatest}
+            style={({ pressed }) => [styles.jump, pressed && styles.pressed]}
+          >
+            <SymbolView
+              name={{ ios: "arrow.down", android: "arrow_downward" }}
+              tintColor={palette.ink}
+              size={21}
+            />
+          </Pressable>
         ) : null}
-      </KeyboardAvoidingView>
-    </View>
+      </View>
+      {send.isError ? (
+        <Text accessibilityRole="alert" selectable style={styles.error}>
+          {send.error.message}
+        </Text>
+      ) : null}
+      <Composer pending={send.isPending} onSend={submit} />
+    </KeyboardAvoidingView>
   );
+}
+
+export default function Chat() {
+  const { id, studySetId } = useLocalSearchParams<{
+    id: string;
+    studySetId: string;
+  }>();
+  return <Conversation key={id} id={id} studySetId={studySetId} />;
 }
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    flex: { flex: 1 },
-    context: {
-      color: palette.muted,
-      fontSize: 13,
-      lineHeight: 18,
-      textAlign: "center",
-    },
-    listContent: {
+    screen: { flex: 1, backgroundColor: palette.surface, alignItems: "center" },
+    header: {
+      width: "100%",
+      maxWidth: 720,
       paddingHorizontal: 16,
-      paddingTop: 8,
-      gap: 12,
+      paddingBottom: 10,
+      borderBottomColor: palette.line,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    thread: { flex: 1, width: "100%", maxWidth: 720 },
+    listContent: {
       flexGrow: 1,
+      paddingHorizontal: 20,
+      paddingTop: 22,
+      paddingBottom: 16,
+      gap: 24,
     },
-    messageRow: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-      gap: 8,
-      paddingRight: 12,
-    },
-    userRow: { justifyContent: "flex-end", paddingRight: 0, paddingLeft: 44 },
-    assistantAvatar: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
+    jump: {
+      alignSelf: "center",
+      position: "absolute",
+      bottom: 10,
+      width: 44,
+      height: 44,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: palette.primarySoft,
-      borderWidth: 1,
-      borderColor: palette.line,
-      marginBottom: 2,
-    },
-    bubble: {
-      borderRadius: radius.lg,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      gap: 6,
-      flexShrink: 1,
-      maxWidth: "100%",
-    },
-    userBubble: {
-      backgroundColor: palette.primary,
-      borderBottomRightRadius: 6,
-    },
-    assistantBubble: {
-      borderBottomLeftRadius: 6,
+      borderRadius: 22,
       backgroundColor: palette.surface,
       borderWidth: 1,
       borderColor: palette.line,
+      ...shadow.raised,
     },
-    role: {
-      color: palette.faint,
-      fontSize: 11,
-      fontWeight: "800",
-      letterSpacing: 0.4,
-    },
-    userRole: { color: palette.primaryInk },
-    message: { color: palette.ink, fontSize: 16, lineHeight: 23 },
-    userMessage: { color: palette.primaryInk },
-    cursor: { color: palette.primary, fontWeight: "800" },
-    sources: { gap: 6, paddingTop: 4 },
-    sourcesLabel: { color: palette.primary, fontSize: 12, fontWeight: "800" },
-    sourceChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-    typingRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-    typingText: { color: palette.muted, fontSize: 14, fontStyle: "italic" },
-    emptyWrap: {
-      alignItems: "center",
-      gap: 10,
-      paddingVertical: 32,
-      paddingHorizontal: 24,
-    },
+    empty: { alignItems: "center", paddingVertical: 30, gap: 10 },
     emptyIcon: {
-      width: 72,
-      height: 72,
-      borderRadius: 36,
-      backgroundColor: palette.primarySoft,
+      width: 64,
+      height: 64,
+      borderRadius: 22,
       alignItems: "center",
       justifyContent: "center",
-      marginBottom: 4,
+      backgroundColor: palette.primarySoft,
+      marginBottom: 6,
     },
-    emptyTitle: {
-      color: palette.ink,
-      ...type.h2,
-      textAlign: "center",
-    },
+    emptyTitle: { ...type.title, color: palette.ink },
     emptyText: {
+      ...type.body,
       color: palette.muted,
-      fontSize: 14,
-      lineHeight: 21,
       textAlign: "center",
+      maxWidth: 280,
     },
-    starters: { gap: 8, marginTop: 8, width: "100%" },
+    starters: { gap: 10, marginTop: 12, width: "100%", maxWidth: 440 },
     starter: {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      paddingVertical: 12,
-      minHeight: 54,
-      justifyContent: "center",
-      paddingHorizontal: 16,
+      padding: 16,
       borderRadius: radius.md,
-      backgroundColor: palette.surface,
+      backgroundColor: palette.bg,
       borderWidth: 1,
       borderColor: palette.line,
     },
-    starterPressed: { opacity: 0.7 },
+    pressed: { opacity: 0.72 },
     starterText: {
       flex: 1,
+      ...type.body,
       color: palette.ink,
-      fontSize: 15,
-      lineHeight: 21,
       fontWeight: "500",
     },
     composer: {
-      paddingHorizontal: 16,
-      paddingTop: 10,
+      width: "100%",
+      maxWidth: 720,
+      paddingHorizontal: 14,
+      paddingTop: 8,
     },
-    inputWrap: { gap: 4 },
     inputBox: {
       flexDirection: "row",
       alignItems: "flex-end",
       gap: 8,
-      backgroundColor: palette.inputBg,
       borderWidth: 1,
       borderColor: palette.line,
-      borderRadius: radius.xl,
-      paddingLeft: 16,
-      paddingRight: 8,
-      paddingVertical: 8,
+      borderRadius: 26,
+      backgroundColor: palette.bg,
+      paddingLeft: 18,
+      paddingRight: 5,
+      paddingVertical: 5,
     },
-    inputBoxError: { borderColor: palette.danger },
+    inputFocused: {
+      borderColor: palette.primary,
+      backgroundColor: palette.inputBg,
+    },
     input: {
       flex: 1,
-      maxHeight: 120,
-      minHeight: 36,
-      paddingVertical: 6,
+      maxHeight: 128,
+      minHeight: 44,
+      paddingVertical: 11,
       color: palette.ink,
       fontSize: 16,
       lineHeight: 22,
+      textAlignVertical: "center",
     },
     sendButton: {
       width: 44,
@@ -590,17 +472,12 @@ const makeStyles = (palette: Palette) =>
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: palette.primary,
-      ...shadow.raised,
     },
-    sendButtonDisabled: { opacity: 0.4, boxShadow: "none" },
-    sendButtonPressed: { opacity: 0.85, transform: [{ scale: 0.93 }] },
-    error: { color: palette.danger, fontSize: 12, paddingLeft: 16 },
-    sendError: {
+    sendDisabled: { backgroundColor: palette.primarySoft },
+    error: {
+      ...type.caption,
       color: palette.danger,
-      fontSize: 12,
       textAlign: "center",
       paddingHorizontal: 16,
-      paddingBottom: 8,
-      backgroundColor: palette.bg,
     },
   });
