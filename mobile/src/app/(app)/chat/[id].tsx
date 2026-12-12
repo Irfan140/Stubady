@@ -12,8 +12,6 @@ import {
   Text,
   TextInput,
   View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createStore } from "zustand";
@@ -30,6 +28,11 @@ import {
   type ChatRow,
   type LocalTurn,
 } from "@/features/study/chat-history";
+import {
+  initialChatScroll,
+  updateChatScroll,
+  type ChatScrollChange,
+} from "@/features/study/chat-scroll";
 import { ChatMessage } from "@/features/study/components/chat-message";
 import { hapticLight } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
@@ -142,38 +145,52 @@ function Conversation({ id, studySetId }: { id: string; studySetId: string }) {
     [messages.items, turns],
   );
   const list = useRef<FlatList<ChatRow>>(null);
-  const following = useRef(true);
-  const dragging = useRef(false);
-  const lastOffset = useRef(0);
+  const scroll = useRef(initialChatScroll);
+  const frame = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
 
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    },
+    [],
+  );
+
+  const updatePosition = (change: ChatScrollChange) => {
+    const next = updateChatScroll(scroll.current, change);
+    if (next.showJump !== scroll.current.showJump) setShowJump(next.showJump);
+    scroll.current = next;
+  };
+
+  const resize = (
+    size: { viewportHeight: number } | { contentHeight: number },
+  ) => {
+    updatePosition(size);
+    if (!rows.length || !scroll.current.following || frame.current !== null)
+      return;
+    // Use the final measurements if the keyboard and list resize in the same frame.
+    const animated = "contentHeight" in size && send.isPending;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      const { following, viewportHeight, endOffset } = scroll.current;
+      if (following && viewportHeight > 0)
+        list.current?.scrollToOffset({ offset: endOffset, animated });
+    });
+  };
+
   const jumpToLatest = () => {
-    following.current = true;
+    scroll.current = {
+      ...scroll.current,
+      following: true,
+      dragging: false,
+      showJump: false,
+    };
     setShowJump(false);
-    list.current?.scrollToEnd({ animated: true });
-  };
-
-  const onScroll = ({
-    nativeEvent,
-  }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-    const gap = contentSize.height - layoutMeasurement.height - contentOffset.y;
-    // Momentum and mouse-wheel scrolling can continue outside a drag.
-    if (contentOffset.y < lastOffset.current && gap > 36)
-      following.current = false;
-    lastOffset.current = contentOffset.y;
-    if (following.current) return;
-    if (!dragging.current && gap < 36) {
-      following.current = true;
-      setShowJump(false);
-    } else if (gap > 80 !== showJump) {
-      setShowJump(gap > 80);
-    }
-  };
-
-  const followLatest = () => {
-    if (following.current && rows.length)
-      list.current?.scrollToEnd({ animated: send.isPending });
+    list.current?.scrollToOffset({
+      offset: scroll.current.endOffset,
+      animated: true,
+    });
   };
 
   const submit = async (message: string) => {
@@ -260,7 +277,12 @@ function Conversation({ id, studySetId }: { id: string; studySetId: string }) {
           }
         />
       </View>
-      <View style={styles.thread}>
+      <View
+        style={styles.thread}
+        onLayout={({ nativeEvent }) =>
+          resize({ viewportHeight: nativeEvent.layout.height })
+        }
+      >
         <FlatList
           ref={list}
           data={rows}
@@ -275,25 +297,25 @@ function Conversation({ id, studySetId }: { id: string; studySetId: string }) {
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           onStartReached={() => {
             if (
-              !following.current &&
+              !scroll.current.following &&
               messages.hasNextPage &&
               !messages.isFetching
             )
               void messages.fetchNextPage();
           }}
           onStartReachedThreshold={0.4}
-          onScrollBeginDrag={() => {
-            dragging.current = true;
-            following.current = false;
-          }}
-          onScrollEndDrag={(event) => {
-            dragging.current = false;
-            onScroll(event);
-          }}
-          onScroll={onScroll}
+          onScrollBeginDrag={() => updatePosition({ dragging: true })}
+          onScrollEndDrag={({ nativeEvent }) =>
+            updatePosition({
+              dragging: false,
+              offset: nativeEvent.contentOffset.y,
+            })
+          }
+          onScroll={({ nativeEvent }) =>
+            updatePosition({ offset: nativeEvent.contentOffset.y })
+          }
           scrollEventThrottle={32}
-          onContentSizeChange={followLatest}
-          onLayout={followLatest}
+          onContentSizeChange={(_, contentHeight) => resize({ contentHeight })}
           ListEmptyComponent={
             <View style={styles.empty}>
               <View style={styles.emptyIcon}>

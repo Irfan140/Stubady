@@ -3,6 +3,82 @@ import test from "node:test";
 
 import { markdownTokens, webLink } from "../src/components/markdown.ts";
 import { chatHistory } from "../src/features/study/chat-history.ts";
+import {
+  initialChatScroll,
+  updateChatScroll,
+} from "../src/features/study/chat-scroll.ts";
+
+test("closing the keyboard can reveal the last reply without a scroll event", () => {
+  let chat = updateChatScroll(initialChatScroll, {
+    viewportHeight: 438,
+    contentHeight: 1140,
+    offset: 702,
+  });
+  chat = updateChatScroll(chat, { offset: 455 });
+  assert.equal(chat.showJump, true);
+
+  chat = updateChatScroll(chat, { viewportHeight: 669 });
+  assert.equal(chat.following, true);
+  assert.equal(chat.showJump, false);
+  chat = updateChatScroll(chat, { viewportHeight: 438 });
+  assert.equal(chat.following, true);
+  assert.equal(chat.endOffset, 702);
+});
+
+test("older messages stay in place across keyboard and answer size changes", () => {
+  let chat = updateChatScroll(initialChatScroll, {
+    viewportHeight: 669,
+    contentHeight: 1140,
+    offset: 471,
+  });
+  chat = updateChatScroll(chat, { dragging: true });
+  chat = updateChatScroll(chat, { offset: 295, dragging: false });
+  for (const change of [
+    { viewportHeight: 438 },
+    { contentHeight: 1220 },
+    { viewportHeight: 669 },
+  ]) {
+    chat = updateChatScroll(chat, change);
+    assert.equal(chat.following, false);
+    assert.equal(chat.showJump, true);
+    assert.equal(chat.offset, 295);
+  }
+  chat = updateChatScroll(chat, { offset: chat.endOffset });
+  assert.equal(chat.following, true);
+  assert.equal(chat.showJump, false);
+});
+
+test("a short chat follows the bottom as the keyboard, draft and reply grow", () => {
+  let chat = updateChatScroll(initialChatScroll, {
+    viewportHeight: 669,
+    contentHeight: 610,
+  });
+  assert.equal(chat.endOffset, 0);
+  for (const [change, end] of [
+    [{ viewportHeight: 438 }, 172],
+    [{ viewportHeight: 372 }, 238],
+    [{ contentHeight: 800 }, 428],
+    [{ viewportHeight: 669 }, 131],
+  ]) {
+    chat = updateChatScroll(chat, change);
+    assert.equal(chat.following, true);
+    assert.equal(chat.endOffset, end);
+    chat = updateChatScroll(chat, { offset: end });
+  }
+});
+
+test("an active drag takes priority over keyboard dismissal", () => {
+  let chat = updateChatScroll(initialChatScroll, {
+    viewportHeight: 438,
+    contentHeight: 1140,
+    offset: 702,
+  });
+  chat = updateChatScroll(chat, { dragging: true, offset: 471 });
+  chat = updateChatScroll(chat, { viewportHeight: 669 });
+  assert.equal(chat.following, false);
+  chat = updateChatScroll(chat, { dragging: false, offset: 471 });
+  assert.equal(chat.following, true);
+});
 
 test("numbered projects keep their bold labels in live and saved answers", () => {
   const text = "1. **ResAge**: Research\n\n2. **Stubady**: Study";
