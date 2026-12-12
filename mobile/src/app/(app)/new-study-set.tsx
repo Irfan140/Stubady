@@ -1,9 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { router } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useMemo } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -14,10 +14,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
-import { Button, Card, TextField, TopBar, useUiStyles } from "@/components/ui";
+import { Button, TextField, TopBar, useUiStyles } from "@/components/ui";
 import { useCreateStudySet } from "@/features/study/api";
 import { useTheme } from "@/stores/theme-store";
-import type { Palette } from "@/theme";
+import { radius, type, type Palette } from "@/theme";
 
 const schema = z.object({
   title: z.string().trim().min(1, "Add a title").max(200),
@@ -63,20 +63,27 @@ export default function NewStudySet() {
       >
         <TopBar title="New study set" />
         <View style={styles.hero}>
-          <Text style={styles.title}>What are you learning?</Text>
+          <View style={styles.book}>
+            <SymbolView
+              name={{ ios: "books.vertical", android: "library_books" }}
+              tintColor={palette.primary}
+              size={30}
+            />
+          </View>
+          <Text style={styles.title}>What are you studying?</Text>
           <Text style={ui.muted}>
-            Give this collection a clear name so it is easy to find later.
+            Choose a subject, course or exam. You can add sources next.
           </Text>
         </View>
-        <Card>
+        <View style={styles.form}>
           <Controller
             control={form.control}
             name="title"
             render={({ field, fieldState }) => (
               <TextField
-                label="Title"
+                label="Study set name"
                 autoFocus
-                placeholder="e.g. Biology — Cell structure"
+                placeholder="e.g. Cell biology"
                 value={field.value}
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
@@ -101,48 +108,24 @@ export default function NewStudySet() {
               {create.error.message}
             </Text>
           ) : null}
-        </Card>
-      </ScrollView>
-      {create.isPending ? (
-        <View style={styles.overlay}>
-          <View style={styles.overlayCard}>
-            <ActivityIndicator size="large" color={palette.primary} />
-            <Text style={styles.overlayTitle}>Creating your study set…</Text>
-            <Text style={styles.overlaySubtitle}>
-              Setting up your revision space.
-            </Text>
-          </View>
         </View>
-      ) : null}
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    hero: { gap: 6 },
-    title: { color: palette.ink, fontSize: 28, fontWeight: "800" },
-    error: { minHeight: 18, color: palette.danger, fontSize: 13 },
-    overlay: {
-      ...StyleSheet.absoluteFillObject,
+    hero: { gap: 10, alignItems: "center", paddingVertical: 12 },
+    book: {
+      width: 64,
+      height: 64,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "rgba(15, 23, 42, 0.42)",
-      padding: 24,
+      borderRadius: radius.lg,
+      backgroundColor: palette.primarySoft,
+      marginBottom: 4,
     },
-    overlayCard: {
-      width: "100%",
-      maxWidth: 320,
-      alignItems: "center",
-      gap: 8,
-      backgroundColor: palette.surface,
-      borderRadius: 16,
-      paddingHorizontal: 24,
-      paddingVertical: 28,
-    },
-    overlayTitle: { color: palette.ink, fontSize: 17, fontWeight: "800" },
-    overlaySubtitle: {
-      color: palette.muted,
-      fontSize: 14,
-      textAlign: "center",
-    },
+    form: { gap: 18 },
+    title: { ...type.title, color: palette.ink, textAlign: "center" },
+    error: { color: palette.danger, fontSize: 13 },
   });

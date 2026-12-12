@@ -1,3 +1,5 @@
+import { DMSans_700Bold } from "@expo-google-fonts/dm-sans/700Bold";
+import { useFonts } from "expo-font";
 import { onlineManager } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
 import { Stack } from "expo-router";
@@ -142,14 +144,16 @@ function UpdateBanner() {
 
 function RootNavigator() {
   const { isSignedIn, isPending } = useIsSignedIn();
+  const [fontsLoaded, fontError] = useFonts({ DMSans_700Bold });
+  const loading = isPending || (!fontsLoaded && !fontError);
   const { palette } = useTheme();
   useEffect(() => {
-    if (!isPending) {
+    if (!loading) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isPending]);
+  }, [loading]);
 
-  if (isPending) {
+  if (loading) {
     return (
       <View
         style={{

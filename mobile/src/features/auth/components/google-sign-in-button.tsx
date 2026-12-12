@@ -19,7 +19,7 @@ import { hapticError, hapticLight, hapticSuccess } from "@/lib/haptics";
 import { authClient } from "@/lib/auth-client";
 import { env } from "@/config/env";
 import { useTheme } from "@/stores/theme-store";
-import { radius } from "@/theme";
+import { radius, type } from "@/theme";
 import type { Palette } from "@/theme";
 
 let googleConfigured = false;
@@ -127,8 +127,8 @@ const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     wrap: { gap: 18 },
     button: {
-      minHeight: 54,
-      borderRadius: radius.lg,
+      minHeight: 52,
+      borderRadius: radius.md,
       borderWidth: 1,
       borderColor: palette.line,
       alignItems: "center",
@@ -147,9 +147,7 @@ const makeStyles = (palette: Palette) =>
     text: {
       flexShrink: 1,
       color: palette.ink,
-      fontSize: 16,
-      fontWeight: "700",
-      letterSpacing: -0.2,
+      ...type.h3,
     },
     disabled: { opacity: 0.6 },
     divider: { flexDirection: "row", alignItems: "center", gap: 12 },

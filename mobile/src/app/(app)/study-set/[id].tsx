@@ -46,6 +46,11 @@ import {
   useUpdateStudySet,
 } from "@/features/study/api";
 import { IntakeSheet } from "@/features/study/components/intake-sheet";
+import {
+  SourceIcon,
+  sourceLabels,
+} from "@/features/study/components/source-icon";
+import { getSourceProgress } from "@/features/study/source-progress";
 import type {
   Conversation,
   Deck,
@@ -54,7 +59,7 @@ import type {
 } from "@/features/study/types";
 import { hapticMedium } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
-import { radius, shadow, type Palette } from "@/theme";
+import { radius, type, type Palette } from "@/theme";
 
 type Segment = "sources" | "chats" | "decks" | "summaries";
 
@@ -73,17 +78,20 @@ function formatDateTime(date?: Date | null) {
 }
 
 export default function StudySetHub() {
-  const { id, addSource, openSummary } = useLocalSearchParams<{
+  const { id, addSource, openSummary, section } = useLocalSearchParams<{
     id: string;
     addSource?: string;
     openSummary?: string;
+    section?: string;
   }>();
   const { palette } = useTheme();
   const ui = useUiStyles();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const insets = useSafeAreaInsets();
 
-  const [segment, setSegment] = useState<Segment>("sources");
+  const [segment, setSegment] = useState<Segment>(
+    section === "decks" ? "decks" : "sources",
+  );
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -101,8 +109,6 @@ export default function StudySetHub() {
   const generateSummary = useGenerateSummary(id);
   const updateSet = useUpdateStudySet(id);
   const deleteSet = useDeleteStudySet();
-  const chatCount = useConversations(id).items.length;
-  const deckCount = useDecks(id).items.length;
 
   useEffect(() => {
     if (addSource === "1") {
@@ -140,10 +146,8 @@ export default function StudySetHub() {
       />
     );
 
-  const total = sources.items.length;
-  const readyCount = sources.items.filter((s) => s.status === "ready").length;
-  const failedCount = sources.items.filter((s) => s.status === "failed").length;
-  const canStudy = readyCount > 0;
+  const { total, ready, detail } = getSourceProgress(sources);
+  const canStudy = ready > 0;
 
   const startChat = () => {
     askAi.mutate(undefined, {
@@ -195,12 +199,13 @@ export default function StudySetHub() {
   return (
     <Screen>
       <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
+        style={{ marginTop: insets.top }}
         contentContainerStyle={[
           ui.content,
           {
-            paddingTop: Math.max(insets.top, 12) + 4,
-            paddingBottom: 32,
+            paddingTop: 10,
+            paddingBottom: Math.max(insets.bottom, 24),
+            gap: 12,
           },
         ]}
         stickyHeaderIndices={[1]}
@@ -228,20 +233,12 @@ export default function StudySetHub() {
             }
           />
           {total > 0 ? (
-            <ProgressLine
-              ready={readyCount}
-              total={total}
-              caption={
-                failedCount > 0
-                  ? `${readyCount} of ${total} ready · ${failedCount} failed — study tools use ready sources only`
-                  : readyCount === total
-                    ? `${total} ${total === 1 ? "source" : "sources"} ready — study tools are live`
-                    : `${readyCount} of ${total} ready — study tools use ready sources only`
-              }
-            />
+            <ProgressLine ready={ready} total={total} caption={detail} />
           ) : (
             <Text style={styles.hint}>
-              Add a source below — study tools wake up once one is ready.
+              {sources.isSuccess
+                ? "Add a source to start chatting and making flashcards."
+                : detail}
             </Text>
           )}
         </View>
@@ -262,23 +259,37 @@ export default function StudySetHub() {
             <SymbolView
               name={{ android: "auto_awesome", ios: "sparkles" }}
               tintColor={palette.primaryInk}
-              size={18}
+              size={22}
             />
-            <Text style={styles.actionPrimaryText}>
-              {askAi.isPending ? "Opening…" : "Ask"}
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={styles.actionPrimaryText}
+            >
+              {askAi.isPending ? "Opening…" : "Ask AI"}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Generate a summary"
-            disabled={generateSummary.isPending}
+            disabled={!canStudy || generateSummary.isPending}
             onPress={startSummary}
             style={({ pressed }) => [
               styles.actionGhost,
+              (!canStudy || generateSummary.isPending) && styles.actionDisabled,
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.actionGhostText}>
+            <SymbolView
+              name={{ ios: "doc.text", android: "description" }}
+              size={22}
+              tintColor={palette.accent}
+            />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={styles.actionGhostText}
+            >
               {generateSummary.isPending ? "Writing…" : "Summarize"}
             </Text>
           </Pressable>
@@ -291,7 +302,18 @@ export default function StudySetHub() {
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.actionGhostText}>Practice</Text>
+            <SymbolView
+              name={{ ios: "square.stack.3d.up", android: "style" }}
+              size={22}
+              tintColor={palette.success}
+            />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={styles.actionGhostText}
+            >
+              Practice
+            </Text>
           </Pressable>
         </View>
 
@@ -301,18 +323,9 @@ export default function StudySetHub() {
             value={segment}
             onChange={setSegment}
             options={[
-              {
-                value: "sources",
-                label: `Sources${total > 0 ? ` ${total}` : ""}`,
-              },
-              {
-                value: "chats",
-                label: `Chats${chatCount > 0 ? ` ${chatCount}` : ""}`,
-              },
-              {
-                value: "decks",
-                label: `Decks${deckCount > 0 ? ` ${deckCount}` : ""}`,
-              },
+              { value: "sources", label: "Sources" },
+              { value: "chats", label: "Chats" },
+              { value: "decks", label: "Decks" },
               { value: "summaries", label: "Summaries" },
             ]}
           />
@@ -321,18 +334,21 @@ export default function StudySetHub() {
             <SourcesSegment studySetId={id} onAdd={() => setIntakeOpen(true)} />
           ) : segment === "chats" ? (
             <ChatsSegment
+              canStudy={canStudy}
               studySetId={id}
               onNew={startChat}
               creating={askAi.isPending}
             />
           ) : segment === "decks" ? (
             <DecksSegment
+              canStudy={canStudy}
               studySetId={id}
               count={cardCount}
               onCountChange={setCardCount}
             />
           ) : (
             <SummariesSegment
+              canStudy={canStudy}
               studySetId={id}
               generating={generateSummary.isPending}
               onGenerate={startSummary}
@@ -346,6 +362,7 @@ export default function StudySetHub() {
         visible={intakeOpen}
         onClose={() => setIntakeOpen(false)}
         studySetId={id}
+        studySetTitle={set.data.title}
         mutation={createSource}
       />
 
@@ -469,11 +486,28 @@ function SourcesSegment({
     );
   return (
     <View style={styles.segment}>
-      <Button title="+ Add source" variant="secondary" onPress={onAdd} />
+      <Button
+        title="Add source"
+        icon={
+          <SymbolView
+            name={{ ios: "plus", android: "add" }}
+            size={20}
+            tintColor={palette.primaryInk}
+          />
+        }
+        onPress={onAdd}
+      />
       {sources.items.length === 0 ? (
         <EmptyState
+          icon={
+            <SymbolView
+              name={{ ios: "doc.on.doc", android: "file_copy" }}
+              size={28}
+              tintColor={palette.primary}
+            />
+          }
           title="No sources yet"
-          message="Add a PDF, a note, or a web page. Processing runs in the background — you'll see each source turn ready."
+          message="Choose a PDF, paste a note or add a web link."
         />
       ) : (
         sources.items.map((item) => (
@@ -489,7 +523,8 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
   const remove = useDeleteSource(studySetId);
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const active = item.status === "pending" || item.status === "processing";
+  const sourceName = sourceLabels[item.type];
+  const preview = item.type === "web" ? item.url : item.content;
   const statusColor =
     item.status === "ready"
       ? palette.success
@@ -507,37 +542,24 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
           ? "Ready"
           : "Failed";
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, styles.sourceCard]}>
       <View style={styles.rowTop}>
+        <SourceIcon kind={item.type} />
         <View style={styles.rowMain}>
-          <View style={styles.rowHeader}>
-            <Text style={styles.rowType}>{item.type.toUpperCase()}</Text>
-            <View style={styles.statusWrap}>
-              {active ? null : (
-                <View
-                  style={[styles.statusDot, { backgroundColor: statusColor }]}
-                />
-              )}
-              <Text style={styles.statusText}>{statusLabel}</Text>
-            </View>
-          </View>
-          <Text selectable style={styles.rowBody} numberOfLines={3}>
-            {item.type === "web" ? item.url : item.content}
+          <Text numberOfLines={2} selectable style={styles.rowBody}>
+            {preview || sourceName}
           </Text>
-          {active ? (
-            <Text style={styles.rowMeta}>
-              {item.status === "pending"
-                ? item.type === "pdf"
-                  ? "Waiting for upload completion or processing…"
-                  : "Waiting to be processed…"
-                : "Extracting content and preparing study tools…"}
+          <View style={styles.statusWrap}>
+            <View
+              style={[styles.statusDot, { backgroundColor: statusColor }]}
+            />
+            <Text style={styles.statusText}>{statusLabel}</Text>
+            <Text style={styles.rowMeta} numberOfLines={1}>
+              {item.type === "pdf"
+                ? formatDateTime(item.updated_at)
+                : sourceName}
             </Text>
-          ) : null}
-          {item.error_message ? (
-            <Text style={styles.rowError} selectable>
-              {item.error_message}
-            </Text>
-          ) : null}
+          </View>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -575,6 +597,11 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
           />
         </Pressable>
       </View>
+      {item.error_message ? (
+        <Text style={styles.rowError} selectable>
+          {item.error_message}
+        </Text>
+      ) : null}
       {item.status === "failed" ||
       (item.status === "pending" && item.type === "pdf") ? (
         <Button
@@ -594,10 +621,12 @@ function SourceRow({ item, studySetId }: { item: Source; studySetId: string }) {
 }
 
 function ChatsSegment({
+  canStudy,
   studySetId,
   onNew,
   creating,
 }: {
+  canStudy: boolean;
   studySetId: string;
   onNew: () => void;
   creating: boolean;
@@ -620,13 +649,13 @@ function ChatsSegment({
       <Button
         title={creating ? "Opening…" : "+ New chat"}
         variant="secondary"
-        disabled={creating}
+        disabled={!canStudy || creating}
         onPress={onNew}
       />
       {query.items.length === 0 ? (
         <EmptyState
           title="No chats yet"
-          message="Ask anything about this set's ready material — answers cite the source they came from."
+          message="Ask about your sources and see where each answer comes from."
         />
       ) : (
         query.items.map((item, index) => (
@@ -671,7 +700,7 @@ function ChatRow({
           {formatDateTime(item.updatedAt ?? item.createdAt) ||
             `Chat ${index + 1}`}
         </Text>
-        <Text style={styles.rowBody}>Study chat — tap to resume</Text>
+        <Text style={styles.rowBody}>Study chat</Text>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -712,10 +741,12 @@ function ChatRow({
 }
 
 function DecksSegment({
+  canStudy,
   studySetId,
   count,
   onCountChange,
 }: {
+  canStudy: boolean;
   studySetId: string;
   count: number;
   onCountChange: (count: number) => void;
@@ -743,8 +774,9 @@ function DecksSegment({
       <View style={styles.practice}>
         <Text style={styles.practiceTitle}>Build a review deck</Text>
         <Text style={styles.practiceBody}>
-          Focused questions from ready material in this set. Opens straight into
-          review.
+          {canStudy
+            ? "Choose how many flashcards to generate."
+            : "You’ll need a ready source to make flashcards."}
         </Text>
         <View style={styles.stepper}>
           <Pressable
@@ -777,6 +809,7 @@ function DecksSegment({
         </View>
         <Button
           title={generate.isPending ? "Building deck…" : "Build & review"}
+          disabled={!canStudy}
           loading={generate.isPending}
           onPress={() => {
             hapticMedium();
@@ -797,12 +830,6 @@ function DecksSegment({
           <DeckRow key={item.id} item={item} studySetId={studySetId} />
         ))
       )}
-      {!query.isPending && !query.isError && query.items.length === 0 ? (
-        <EmptyState
-          title="No decks yet"
-          message="Build your first deck above — past decks collect here for re-review."
-        />
-      ) : null}
     </View>
   );
 }
@@ -841,11 +868,13 @@ function DeckRow({ item, studySetId }: { item: Deck; studySetId: string }) {
 }
 
 function SummariesSegment({
+  canStudy,
   studySetId,
   generating,
   onGenerate,
   onOpen,
 }: {
+  canStudy: boolean;
   studySetId: string;
   generating: boolean;
   onGenerate: () => void;
@@ -870,13 +899,14 @@ function SummariesSegment({
       <Button
         title={generating ? "Writing summary…" : "+ New summary"}
         variant="secondary"
+        disabled={!canStudy}
         loading={generating}
         onPress={onGenerate}
       />
       {query.items.length === 0 && !generating ? (
         <EmptyState
           title="No summaries yet"
-          message="Generate one before a lecture or the night before an exam — each version is kept here."
+          message="Summaries of your sources will appear here."
         />
       ) : (
         query.items.map((item, index) => (
@@ -982,32 +1012,29 @@ const makeStyles = (palette: Palette) =>
       backgroundColor: palette.bg,
     },
     actionPrimary: {
-      flex: 1.2,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      minHeight: 52,
-      borderRadius: radius.md,
-      backgroundColor: palette.primary,
-      ...shadow.raised,
-    },
-    actionGhost: {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      minHeight: 52,
+      gap: 6,
+      minHeight: 78,
+      paddingHorizontal: 4,
+      borderRadius: radius.md,
+      backgroundColor: palette.primary,
+    },
+    actionGhost: {
+      gap: 6,
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 78,
+      paddingHorizontal: 4,
       borderRadius: radius.md,
       backgroundColor: palette.surface,
       borderWidth: 1,
       borderColor: palette.line,
     },
-    actionPrimaryText: {
-      color: palette.primaryInk,
-      fontSize: 16,
-      fontWeight: "800",
-    },
-    actionGhostText: { color: palette.ink, fontSize: 15, fontWeight: "700" },
+    actionPrimaryText: { ...type.h3, fontSize: 14, color: palette.primaryInk },
+    actionGhostText: { ...type.h3, fontSize: 14, color: palette.ink },
     actionDisabled: { opacity: 0.45 },
     pressed: { opacity: 0.75 },
     body: { gap: 12 },
@@ -1034,14 +1061,18 @@ const makeStyles = (palette: Palette) =>
     },
     rowMain: { flex: 1, gap: 4 },
     rowTop: { flexDirection: "row", alignItems: "center", gap: 10 },
-    rowHeader: {
+    sourceCard: {
+      flexDirection: "column",
+      alignItems: "stretch",
+      paddingRight: 8,
+    },
+    statusWrap: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      gap: 10,
+      flexWrap: "wrap",
+      columnGap: 6,
+      rowGap: 2,
     },
-    rowType: { color: palette.primary, fontSize: 12, fontWeight: "800" },
-    statusWrap: { flexDirection: "row", alignItems: "center", gap: 6 },
     statusDot: { width: 8, height: 8, borderRadius: 4 },
     statusText: { color: palette.body, fontSize: 12, fontWeight: "700" },
     rowBody: {
@@ -1050,7 +1081,12 @@ const makeStyles = (palette: Palette) =>
       lineHeight: 22,
       fontWeight: "600",
     },
-    rowMeta: { color: palette.muted, fontSize: 13, lineHeight: 18 },
+    rowMeta: {
+      color: palette.muted,
+      fontSize: 13,
+      lineHeight: 18,
+      flexShrink: 1,
+    },
     rowError: { color: palette.danger, fontSize: 13, lineHeight: 18 },
     trashButton: {
       width: 44,
@@ -1058,7 +1094,6 @@ const makeStyles = (palette: Palette) =>
       borderRadius: radius.md,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: palette.dangerSoft,
     },
     deleteHit: {
       width: 44,
@@ -1073,10 +1108,8 @@ const makeStyles = (palette: Palette) =>
       padding: 16,
       borderWidth: 1,
       borderColor: palette.line,
-      borderTopWidth: 3,
-      borderTopColor: palette.primary,
     },
-    practiceTitle: { color: palette.ink, fontSize: 18, fontWeight: "800" },
+    practiceTitle: { color: palette.ink, ...type.h2 },
     practiceBody: { color: palette.muted, fontSize: 14, lineHeight: 20 },
     stepper: { flexDirection: "row", alignItems: "center", gap: 14 },
     stepButton: {
@@ -1088,5 +1121,11 @@ const makeStyles = (palette: Palette) =>
       backgroundColor: palette.pool,
     },
     stepText: { color: palette.ink, fontSize: 24, fontWeight: "700" },
-    stepCount: { flex: 1, color: palette.ink, fontSize: 16, fontWeight: "800" },
+    stepCount: {
+      flex: 1,
+      textAlign: "center",
+      color: palette.ink,
+      fontSize: 16,
+      fontWeight: "800",
+    },
   });

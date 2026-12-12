@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  TabHeading,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -52,7 +53,6 @@ function formatDate(date: Date | null) {
 export default function Activity() {
   const { palette } = useTheme();
   const ui = useUiStyles();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
   const insets = useSafeAreaInsets();
   const setsQuery = useStudySets();
   const feed = useSetsActivity(
@@ -88,12 +88,12 @@ export default function Activity() {
   return (
     <Screen>
       <FlatList
-        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[
           ui.content,
           {
-            paddingTop: Math.max(insets.top, 16) + 4,
-            paddingBottom: 24,
+            paddingTop: insets.top + 16,
+            paddingBottom: Math.max(insets.bottom, 24),
+            gap: 12,
             flexGrow: feed.items.length === 0 ? 1 : undefined,
           },
         ]}
@@ -109,14 +109,7 @@ export default function Activity() {
             }}
           />
         }
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <Text style={styles.title}>Activity</Text>
-            <Text style={styles.subtitle}>
-              Chats, decks, and summaries across every set — newest first.
-            </Text>
-          </View>
-        }
+        ListHeaderComponent={<TabHeading title="Activity" />}
         ListEmptyComponent={
           <EmptyState
             icon={
@@ -126,8 +119,8 @@ export default function Activity() {
                 size={30}
               />
             }
-            title="Nothing here yet"
-            message="Ask a question, generate a summary, or build a deck — it will appear here so you can jump straight back in."
+            title="No activity yet"
+            message="Your chats, flashcards and summaries will appear here."
           />
         }
         renderItem={({ item }) => <ActivityRow item={item} />}
@@ -139,6 +132,11 @@ export default function Activity() {
 function ActivityRow({ item }: { item: ActivityItem }) {
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
+  const [backgroundColor, tintColor] = {
+    chat: [palette.primarySoft, palette.primary],
+    deck: [palette.successSoft, palette.success],
+    summary: [palette.accentSoft, palette.accent],
+  }[item.kind];
   const open = () => {
     if (item.kind === "chat")
       router.push({
@@ -164,21 +162,26 @@ function ActivityRow({ item }: { item: ActivityItem }) {
       style={({ pressed }) => [pressed && styles.pressed]}
     >
       <View style={styles.row}>
-        <View style={styles.iconWrap}>
+        <View style={[styles.iconWrap, { backgroundColor }]}>
           <SymbolView
             name={KIND_ICON[item.kind]}
-            tintColor={palette.primary}
+            tintColor={tintColor}
             size={20}
           />
         </View>
         <View style={styles.copy}>
-          <Text style={styles.meta}>
-            {KIND_LABEL[item.kind]} · {item.setTitle}
-            {formatDate(item.date) ? ` · ${formatDate(item.date)}` : ""}
+          <Text style={styles.meta} numberOfLines={1}>
+            {KIND_LABEL[item.kind]}
+            {item.date ? ` · ${formatDate(item.date)}` : ""}
           </Text>
-          <Text style={styles.rowTitle} numberOfLines={2}>
-            {item.detail || item.title}
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {item.setTitle}
           </Text>
+          {item.kind !== "chat" && item.detail ? (
+            <Text style={styles.detail} numberOfLines={2}>
+              {item.detail}
+            </Text>
+          ) : null}
         </View>
         <SymbolView
           name={{ ios: "chevron.right", android: "chevron_right" }}
@@ -192,14 +195,6 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    header: { gap: 4 },
-    title: {
-      color: palette.ink,
-      fontSize: type.title.fontSize,
-      fontWeight: "800",
-      letterSpacing: type.title.letterSpacing,
-    },
-    subtitle: { color: palette.muted, fontSize: 15, lineHeight: 21 },
     pressed: { opacity: 0.7 },
     row: {
       flexDirection: "row",
@@ -215,16 +210,12 @@ const makeStyles = (palette: Palette) =>
       width: 44,
       height: 44,
       borderRadius: radius.md,
-      backgroundColor: palette.pool,
+
       alignItems: "center",
       justifyContent: "center",
     },
     copy: { flex: 1, gap: 3 },
-    meta: { color: palette.primary, fontSize: 12, fontWeight: "800" },
-    rowTitle: {
-      color: palette.ink,
-      fontSize: 15,
-      lineHeight: 21,
-      fontWeight: "600",
-    },
+    meta: { fontSize: 12, fontWeight: "500", color: palette.muted },
+    detail: { ...type.caption, color: palette.body },
+    rowTitle: { ...type.h3, color: palette.ink },
   });

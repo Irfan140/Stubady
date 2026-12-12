@@ -14,10 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { z } from "zod";
 
 import {
@@ -36,7 +33,7 @@ import {
 import type { Message } from "@/features/study/types";
 import { hapticLight } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
-import { radius, shadow, type Palette } from "@/theme";
+import { radius, shadow, type, type Palette } from "@/theme";
 
 const schema = z.object({
   message: z.string().trim().min(1, "Ask a question"),
@@ -331,11 +328,11 @@ export default function Chat() {
   const readyCount = sources.items.filter((s) => s.status === "ready").length;
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={ui.screen}>
+    <View style={ui.screen}>
       <View
         style={[
           ui.content,
-          { paddingBottom: 8, paddingTop: Math.max(insets.top, 8) },
+          { paddingBottom: 12, paddingTop: insets.top + 6, gap: 6 },
         ]}
       >
         <TopBar
@@ -351,8 +348,7 @@ export default function Chat() {
         />
         {readyCount > 0 ? (
           <Text style={styles.context}>
-            Answering from {readyCount} ready{" "}
-            {readyCount === 1 ? "source" : "sources"} in this set
+            {readyCount} {readyCount === 1 ? "source" : "sources"} ready
           </Text>
         ) : null}
       </View>
@@ -388,11 +384,10 @@ export default function Chat() {
                 />
               </View>
               <Text style={styles.emptyTitle}>
-                Ask about {set.data?.title ?? "this set"}
+                What would you like to know?
               </Text>
               <Text style={styles.emptyText}>
-                Answers come only from ready material in this set — with the
-                source attached, so you can verify.
+                Ask a question about your sources or try one of these.
               </Text>
               <View style={styles.starters}>
                 {STARTERS.map((starter) => (
@@ -407,6 +402,11 @@ export default function Chat() {
                     ]}
                   >
                     <Text style={styles.starterText}>{starter}</Text>
+                    <SymbolView
+                      name={{ ios: "arrow.up.right", android: "north_east" }}
+                      size={18}
+                      tintColor={palette.primary}
+                    />
                   </Pressable>
                 ))}
               </View>
@@ -438,7 +438,7 @@ export default function Chat() {
           </Text>
         ) : null}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -449,7 +449,7 @@ const makeStyles = (palette: Palette) =>
       color: palette.muted,
       fontSize: 13,
       lineHeight: 18,
-      paddingHorizontal: 4,
+      textAlign: "center",
     },
     listContent: {
       paddingHorizontal: 16,
@@ -461,7 +461,7 @@ const makeStyles = (palette: Palette) =>
       flexDirection: "row",
       alignItems: "flex-end",
       gap: 8,
-      paddingRight: 44,
+      paddingRight: 12,
     },
     userRow: { justifyContent: "flex-end", paddingRight: 0, paddingLeft: 44 },
     assistantAvatar: {
@@ -480,13 +480,15 @@ const makeStyles = (palette: Palette) =>
       paddingHorizontal: 14,
       paddingVertical: 12,
       gap: 6,
+      flexShrink: 1,
       maxWidth: "100%",
     },
     userBubble: {
       backgroundColor: palette.primary,
-      ...shadow.raised,
+      borderBottomRightRadius: 6,
     },
     assistantBubble: {
+      borderBottomLeftRadius: 6,
       backgroundColor: palette.surface,
       borderWidth: 1,
       borderColor: palette.line,
@@ -516,15 +518,14 @@ const makeStyles = (palette: Palette) =>
       width: 72,
       height: 72,
       borderRadius: 36,
-      backgroundColor: palette.pool,
+      backgroundColor: palette.primarySoft,
       alignItems: "center",
       justifyContent: "center",
       marginBottom: 4,
     },
     emptyTitle: {
       color: palette.ink,
-      fontSize: 20,
-      fontWeight: "800",
+      ...type.h2,
       textAlign: "center",
     },
     emptyText: {
@@ -535,7 +536,11 @@ const makeStyles = (palette: Palette) =>
     },
     starters: { gap: 8, marginTop: 8, width: "100%" },
     starter: {
-      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+      minHeight: 54,
       justifyContent: "center",
       paddingHorizontal: 16,
       borderRadius: radius.md,
@@ -544,13 +549,16 @@ const makeStyles = (palette: Palette) =>
       borderColor: palette.line,
     },
     starterPressed: { opacity: 0.7 },
-    starterText: { color: palette.ink, fontSize: 14, fontWeight: "600" },
+    starterText: {
+      flex: 1,
+      color: palette.ink,
+      fontSize: 15,
+      lineHeight: 21,
+      fontWeight: "500",
+    },
     composer: {
-      paddingHorizontal: 12,
+      paddingHorizontal: 16,
       paddingTop: 10,
-      borderTopWidth: 1,
-      borderColor: palette.line,
-      backgroundColor: palette.surface,
     },
     inputWrap: { gap: 4 },
     inputBox: {
@@ -593,6 +601,6 @@ const makeStyles = (palette: Palette) =>
       textAlign: "center",
       paddingHorizontal: 16,
       paddingBottom: 8,
-      backgroundColor: palette.surface,
+      backgroundColor: palette.bg,
     },
   });

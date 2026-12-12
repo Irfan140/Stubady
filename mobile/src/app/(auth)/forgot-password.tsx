@@ -138,7 +138,7 @@ export default function ForgotPassword() {
       <StatusBar style={isDark ? "light" : "dark"} />
       <Stack.Screen options={{ title: "Reset password" }} />
       <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
           {
@@ -156,7 +156,11 @@ export default function ForgotPassword() {
         </View>
         <Text style={styles.title}>Reset your password</Text>
         <Text style={styles.subtitle}>
-          We’ll send a verification code to your email.
+          {step === "email"
+            ? "We’ll send a verification code to your email."
+            : step === "code"
+              ? `Enter the code sent to ${resetEmail}.`
+              : "Choose a new password for your account."}
         </Text>
         <View style={styles.stepper}>
           {steps.map((item, index) => {
@@ -279,7 +283,15 @@ export default function ForgotPassword() {
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    content: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 14 },
+    content: {
+      flexGrow: 1,
+      justifyContent: "center",
+      padding: 24,
+      gap: 18,
+      maxWidth: 480,
+      width: "100%",
+      alignSelf: "center",
+    },
     iconBadge: {
       width: 56,
       height: 56,
@@ -292,9 +304,7 @@ const makeStyles = (palette: Palette) =>
     },
     title: {
       color: palette.ink,
-      fontSize: type.title.fontSize,
-      fontWeight: "800",
-      letterSpacing: type.title.letterSpacing,
+      ...type.title,
     },
     subtitle: {
       color: palette.muted,
@@ -311,7 +321,7 @@ const makeStyles = (palette: Palette) =>
       borderRadius: radius.lg,
       padding: 12,
     },
-    step: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
+    step: { flex: 1, alignItems: "center", gap: 6 },
     stepDot: {
       width: 24,
       height: 24,
@@ -334,19 +344,11 @@ const makeStyles = (palette: Palette) =>
     stepNumberLit: { color: palette.onPrimary },
     stepLabel: {
       color: palette.faint,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: "700",
-      flex: 1,
     },
     stepLabelActive: { color: palette.ink },
-    card: {
-      backgroundColor: palette.surface,
-      borderRadius: radius.lg,
-      padding: 18,
-      gap: 12,
-      borderWidth: 1,
-      borderColor: palette.line,
-    },
+    card: { gap: 18 },
     errorBanner: {
       backgroundColor: palette.dangerSoft,
       borderWidth: 1,
