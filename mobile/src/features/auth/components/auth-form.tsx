@@ -36,12 +36,6 @@ import {
 } from "../schemas";
 import { GoogleSignInButton } from "./google-sign-in-button";
 
-const highlights = [
-  { label: "Summaries from your own material" },
-  { label: "Flashcards generated in seconds" },
-  { label: "A tutor chat for every study set" },
-];
-
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const { palette, isDark } = useTheme();
   const ui = useUiStyles();
@@ -52,6 +46,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [verificationEmail, setVerificationEmail] = useState("");
   const [serverError, setServerError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   // A pending verification outlives this screen (app restart, email-app
   // round trip). Restore it so the user lands back on the code step.
@@ -223,46 +218,29 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         ]}
       >
         <View style={styles.header}>
-          <View style={styles.logoBadge}>
-            <Image
-              source={require("@/assets/images/icon.png")}
-              style={styles.logo}
-              contentFit="contain"
-            />
-          </View>
-          <Text style={styles.title}>
-            {isSignUp ? "Start learning smarter." : "Welcome back."}
+          <Image
+            source={require("@/assets/images/study-buddy.png")}
+            style={styles.mascot}
+            contentFit="contain"
+            accessible={false}
+          />
+          <Text accessibilityRole="header" style={styles.title}>
+            {verificationRequired
+              ? "Check your email"
+              : isSignUp
+                ? "Join Stubady"
+                : "Welcome back"}
           </Text>
           <Text style={styles.subtitle}>
-            {isSignUp
-              ? "Create your account and turn your notes into summaries, flashcards, and focused chats."
-              : "Pick up where you left off."}
+            {verificationRequired
+              ? `Enter the code we sent to ${verificationEmail}.`
+              : isSignUp
+                ? "Create an account to start your first study set."
+                : "Sign in to your Stubady account."}
           </Text>
-          {isSignUp ? (
-            <View style={styles.highlights}>
-              {highlights.map((item) => (
-                <View key={item.label} style={styles.highlightRow}>
-                  <SymbolView
-                    name={{
-                      ios: "checkmark.circle.fill",
-                      android: "check_circle",
-                    }}
-                    tintColor={palette.primary}
-                    size={18}
-                  />
-                  <Text style={styles.highlightText}>{item.label}</Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
         </View>
         {verificationRequired ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Check your email</Text>
-            <Text style={ui.muted}>
-              Enter the verification code we sent
-              {verificationEmail ? ` to ${verificationEmail}` : ""}.
-            </Text>
             <Controller
               control={verificationForm.control}
               name="code"
@@ -335,15 +313,40 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                 name="password"
                 render={({ field, fieldState }) => (
                   <View style={ui.field}>
-                    <Text style={ui.label}>Password</Text>
-                    <View style={styles.passwordWrap}>
+                    <View style={styles.passwordLabel}>
+                      <Text style={ui.label}>Password</Text>
+                      {!isSignUp ? (
+                        <Link
+                          href="/(auth)/forgot-password"
+                          style={styles.forgot}
+                        >
+                          Forgot password?
+                        </Link>
+                      ) : null}
+                    </View>
+                    <View
+                      style={[
+                        styles.passwordWrap,
+                        passwordFocused && ui.inputFocused,
+                        fieldState.error && ui.inputInvalid,
+                      ]}
+                    >
                       <TextInput
                         style={styles.passwordInput}
-                        placeholder="Your password"
+                        accessibilityLabel="Password"
+                        placeholder={
+                          isSignUp
+                            ? "At least 8 characters"
+                            : "Enter your password"
+                        }
                         placeholderTextColor={palette.faint}
                         value={field.value}
                         onChangeText={field.onChange}
-                        onBlur={field.onBlur}
+                        onFocus={() => setPasswordFocused(true)}
+                        onBlur={() => {
+                          setPasswordFocused(false);
+                          field.onBlur();
+                        }}
                         secureTextEntry={!passwordVisible}
                         autoCapitalize="none"
                         autoComplete={
@@ -371,9 +374,11 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                         />
                       </Pressable>
                     </View>
-                    <Text style={ui.fieldError}>
-                      {fieldState.error?.message}
-                    </Text>
+                    {fieldState.error ? (
+                      <Text style={ui.fieldError}>
+                        {fieldState.error.message}
+                      </Text>
+                    ) : null}
                   </View>
                 )}
               />
@@ -389,11 +394,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
                 loading={form.formState.isSubmitting}
                 onPress={form.handleSubmit(submit)}
               />
-              {!isSignUp ? (
-                <Link href="/(auth)/forgot-password" style={styles.forgot}>
-                  Forgot password?
-                </Link>
-              ) : null}
             </View>
           </>
         )}
@@ -413,7 +413,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           <Text style={styles.transitionTitle}>
             Opening your study space...
           </Text>
-          <Text style={styles.transitionText}>Your account is ready.</Text>
         </View>
       ) : null}
     </KeyboardAvoidingView>
@@ -422,45 +421,26 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    content: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 20 },
-    header: { gap: 12 },
-    logoBadge: {
-      width: 56,
-      height: 56,
-      borderRadius: 16,
-      backgroundColor: palette.surface,
-      borderWidth: 1,
-      borderColor: palette.line,
-      alignItems: "center",
+    content: {
+      flexGrow: 1,
       justifyContent: "center",
+      paddingHorizontal: 24,
+      gap: 22,
+      width: "100%",
+      maxWidth: 480,
+      alignSelf: "center",
     },
-    logo: { width: 36, height: 36, borderRadius: 10 },
-    title: {
-      color: palette.ink,
-      fontSize: type.display.fontSize,
-      fontWeight: "800",
-      letterSpacing: type.display.letterSpacing,
-    },
-    subtitle: {
-      color: palette.muted,
-      fontSize: type.body.fontSize,
-      lineHeight: type.body.lineHeight,
-    },
-    highlights: { gap: 10, marginTop: 4 },
-    highlightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-    highlightText: { color: palette.body, fontSize: 14, fontWeight: "600" },
-    card: {
-      backgroundColor: palette.surface,
-      borderRadius: radius.lg,
-      padding: 18,
-      gap: 12,
-      borderWidth: 1,
-      borderColor: palette.line,
-    },
-    cardTitle: {
-      color: palette.ink,
-      fontSize: type.h2.fontSize,
-      fontWeight: "800",
+    header: { gap: 6, alignItems: "center" },
+    mascot: { width: 126, height: 126, marginBottom: 8 },
+    title: { ...type.display, color: palette.ink, textAlign: "center" },
+    subtitle: { ...type.body, color: palette.muted, textAlign: "center" },
+    card: { gap: 18 },
+    passwordLabel: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: 6,
     },
     passwordWrap: {
       flexDirection: "row",
@@ -478,7 +458,12 @@ const makeStyles = (palette: Palette) =>
       color: palette.ink,
       fontSize: 16,
     },
-    eyeButton: { padding: 8 },
+    eyeButton: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     errorBanner: {
       backgroundColor: palette.dangerSoft,
       borderWidth: 1,
@@ -504,5 +489,4 @@ const makeStyles = (palette: Palette) =>
       backgroundColor: `${palette.bg}F5`,
     },
     transitionTitle: { color: palette.ink, fontSize: 18, fontWeight: "800" },
-    transitionText: { color: palette.muted, fontSize: 14 },
   });

@@ -2,12 +2,9 @@ import { Tabs } from "expo-router";
 import { SymbolView } from "expo-symbols";
 
 import { hapticSelection } from "@/lib/haptics";
+import { type } from "@/theme";
 import { useTheme } from "@/stores/theme-store";
 
-/**
- * Platform-standard bottom tabs: three task destinations, nothing custom.
- * Settings moved out — the account avatar opens it from Study and Library.
- */
 export default function TabsLayout() {
   const { palette } = useTheme();
   return (
@@ -16,7 +13,8 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.faint,
-        tabBarLabelStyle: { fontSize: 12, fontWeight: "700" },
+        tabBarLabelStyle: { fontSize: 12, fontFamily: type.h3.fontFamily },
+        tabBarItemStyle: { paddingVertical: 2 },
         tabBarStyle: {
           backgroundColor: palette.surface,
           borderTopWidth: 1,

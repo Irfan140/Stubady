@@ -1,6 +1,7 @@
-import { Link, router } from "expo-router";
+import { Image } from "expo-image";
+import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useMemo } from "react";
+import { type ComponentProps, useMemo } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -12,14 +13,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  Avatar,
   Button,
-  Card,
-  EmptyState,
   ErrorState,
   LoadingState,
-  ProgressLine,
   Screen,
+  TabHeading,
   useUiStyles,
 } from "@/components/ui";
 import {
@@ -29,10 +27,15 @@ import {
   useStudySets,
   useSummaries,
 } from "@/features/study/api";
-import { hapticMedium } from "@/lib/haptics";
+import { StudySetRow } from "@/features/study/components/study-set-row";
+import { getSourceProgress } from "@/features/study/source-progress";
+import type { StudySet } from "@/features/study/types";
 import { useSessionUser } from "@/lib/auth-client";
+import { hapticLight } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
 import { type, radius, type Palette } from "@/theme";
+
+const mascot = require("@/assets/images/study-buddy.png");
 
 export default function StudyHome() {
   const { palette } = useTheme();
@@ -49,14 +52,12 @@ export default function StudyHome() {
         onRetry={() => void setsQuery.refetch()}
       />
     );
-  if (setsQuery.isPending) return <LoadingState label="Lighting your desk…" />;
+  if (setsQuery.isPending) return <LoadingState label="Loading study sets…" />;
   if (setsQuery.isError)
     return (
       <ErrorState
         message={setsQuery.error.message}
-        onRetry={() => {
-          void setsQuery.refetch();
-        }}
+        onRetry={() => void setsQuery.refetch()}
       />
     );
 
@@ -64,94 +65,54 @@ export default function StudyHome() {
     (a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0),
   );
   const current = sets[0];
-  const firstName = user?.firstName ?? "there";
+  const today = new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  const createSet = () => router.push("/(app)/new-study-set");
 
   return (
     <Screen>
       <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[
           ui.content,
+          styles.content,
           {
-            paddingTop: Math.max(insets.top, 16) + 4,
-            paddingBottom: 24,
+            paddingTop: insets.top + 16,
+            paddingBottom: Math.max(insets.bottom, 24),
           },
         ]}
         refreshControl={
           <RefreshControl
-            refreshing={false}
+            refreshing={setsQuery.isRefetching}
             tintColor={palette.primary}
-            onRefresh={() => {
-              void setsQuery.refetch();
-            }}
+            onRefresh={() => void setsQuery.refetch()}
           />
         }
       >
-        <View style={styles.header}>
-          <View style={styles.greeting}>
-            <Text style={styles.title}>Good to see you, {firstName}</Text>
-            <Text style={styles.subtitle}>
-              {current
-                ? "Your desk is set. Pick up where you left off."
-                : "Let's build your first revision space."}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            hitSlop={8}
-            onPress={() => router.push("/(app)/settings")}
-            style={({ pressed }) => [
-              styles.avatarButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Avatar imageUrl={user?.imageUrl} name={user?.fullName} size={44} />
-          </Pressable>
-        </View>
-
+        <TabHeading
+          title={user?.firstName ? `Hi, ${user.firstName}!` : "Welcome!"}
+          subtitle={today}
+        />
         {current ? (
-          <ContinuePanel setId={current.id} title={current.title} />
-        ) : (
-          <EmptyState
-            icon={
-              <SymbolView
-                name={{ ios: "book", android: "auto_stories" }}
-                tintColor={palette.primary}
-                size={30}
-              />
-            }
-            title="Your desk is empty"
-            message="Create a study set for a subject, add your PDFs or notes, and Stubady turns them into chats, summaries, and flashcards."
-            action={
-              <Button
-                title="Create your first set"
-                onPress={() => {
-                  hapticMedium();
-                  router.push("/(app)/new-study-set");
-                }}
-              />
-            }
-          />
-        )}
-
-        <Card>
-          <Text style={styles.cardTitle}>Capture material</Text>
-          <Text style={styles.cardBody}>
-            Drop in the latest reading and it processes in the background.
-          </Text>
-          <View style={styles.captureRow}>
-            <View style={styles.captureFlex}>
-              <Button
-                title="New set"
-                variant="secondary"
-                onPress={() => router.push("/(app)/new-study-set")}
-              />
-            </View>
-            {current ? (
-              <View style={styles.captureFlex}>
-                <Button
-                  title={`Add to ${truncate(current.title)}`}
+          <>
+            <ContinuePanel item={current} />
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Quick actions</Text>
+              <View style={styles.actions}>
+                <Shortcut
+                  label="New set"
+                  icon={{ ios: "plus", android: "add" }}
+                  color={palette.primary}
+                  background={palette.primarySoft}
+                  onPress={createSet}
+                />
+                <Shortcut
+                  label="Add source"
+                  icon={{ ios: "doc.badge.plus", android: "note_add" }}
+                  color={palette.accent}
+                  background={palette.accentSoft}
                   onPress={() =>
                     router.push({
                       pathname: "/(app)/study-set/[id]",
@@ -159,106 +120,168 @@ export default function StudyHome() {
                     })
                   }
                 />
+                <Shortcut
+                  label="Flashcards"
+                  icon={{ ios: "square.stack.3d.up", android: "style" }}
+                  color={palette.success}
+                  background={palette.successSoft}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/study-set/[id]",
+                      params: { id: current.id, section: "decks" },
+                    })
+                  }
+                />
               </View>
-            ) : null}
+            </View>
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Your study sets</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="View all study sets"
+                  hitSlop={10}
+                  onPress={() => router.navigate("/(app)/(tabs)/library")}
+                  style={({ pressed }) => [
+                    styles.link,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.linkText}>View all</Text>
+                  <SymbolView
+                    name={{ ios: "chevron.right", android: "chevron_right" }}
+                    size={16}
+                    tintColor={palette.primary}
+                  />
+                </Pressable>
+              </View>
+              {sets.slice(0, 3).map((item) => (
+                <StudySetRow key={item.id} item={item} />
+              ))}
+            </View>
+          </>
+        ) : (
+          <View style={styles.welcome}>
+            <View style={styles.halo}>
+              <Image
+                source={mascot}
+                style={styles.welcomeImage}
+                contentFit="contain"
+                accessible={false}
+              />
+            </View>
+            <Text style={styles.welcomeTitle}>What are you studying?</Text>
+            <Text style={styles.welcomeText}>
+              Add notes, PDFs or links to a study set to ask questions, make
+              flashcards and write summaries.
+            </Text>
+            <View style={styles.firstAction}>
+              <Button
+                title="Create your first set"
+                icon={
+                  <SymbolView
+                    name={{ android: "add", ios: "plus" }}
+                    size={21}
+                    tintColor={palette.primaryInk}
+                  />
+                }
+                onPress={createSet}
+              />
+            </View>
           </View>
-        </Card>
+        )}
       </ScrollView>
     </Screen>
   );
 }
 
-function truncate(title: string, max = 18) {
-  return title.length > max ? `${title.slice(0, max - 1)}…` : title;
-}
-
-/**
- * The lit pool: current set, its readiness, and the single Continue action.
- * Recency ranks; readiness rides along as the secondary line.
- */
-function ContinuePanel({ setId, title }: { setId: string; title: string }) {
+function Shortcut({
+  label,
+  icon,
+  color,
+  background,
+  onPress,
+}: {
+  label: string;
+  icon: ComponentProps<typeof SymbolView>["name"];
+  color: string;
+  background: string;
+  onPress: () => void;
+}) {
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const sources = useSources(setId);
-  const conversations = useConversations(setId);
-  const decks = useDecks(setId);
-  const summaries = useSummaries(setId);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => {
+        hapticLight();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.shortcut, pressed && styles.pressed]}
+    >
+      <View style={[styles.shortcutIcon, { backgroundColor: background }]}>
+        <SymbolView name={icon} tintColor={color} size={22} />
+      </View>
+      <Text style={styles.shortcutText} adjustsFontSizeToFit numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
-  const total = sources.items.length;
-  const ready = sources.items.filter((s) => s.status === "ready").length;
-  const stuck = sources.items.filter((s) => s.status === "failed").length;
-  const latestChat = conversations.items[0];
-  const latestDeck = decks.items[0];
-  const latestSummary = summaries.items[0];
-
-  const resumeTarget = latestChat
-    ? {
-        pathname: "/(app)/chat/[id]" as const,
-        params: { id: latestChat.id, studySetId: setId },
-        label: "Resume chat",
-      }
-    : latestDeck
-      ? {
-          pathname: "/(app)/deck/[id]" as const,
-          params: { id: latestDeck.id, studySetId: setId },
-          label: "Review deck",
-        }
-      : null;
+function ContinuePanel({ item }: { item: StudySet }) {
+  const { palette } = useTheme();
+  const styles = useMemo(() => makeStyles(palette), [palette]);
+  const sources = useSources(item.id);
+  const chat = useConversations(item.id).items[0];
+  const deck = useDecks(item.id).items[0];
+  const summary = useSummaries(item.id).items[0];
+  const { detail } = getSourceProgress(sources);
+  const resume = chat ?? deck;
+  const openSet = () =>
+    router.push({ pathname: "/(app)/study-set/[id]", params: { id: item.id } });
 
   return (
-    <View style={styles.pool}>
-      <View style={styles.poolHeader}>
-        <Text style={styles.poolTitle} numberOfLines={2}>
-          {title}
-        </Text>
-        <Link
-          href={{ pathname: "/(app)/study-set/[id]", params: { id: setId } }}
-          asChild
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${title}`}
-          >
-            <Text style={styles.poolLink}>Open set ›</Text>
-          </Pressable>
-        </Link>
-      </View>
-
-      {total > 0 ? (
-        <ProgressLine
-          ready={ready}
-          total={total}
-          caption={
-            stuck > 0
-              ? `${ready} of ${total} ready · ${stuck} need${stuck === 1 ? "s" : ""} attention`
-              : ready === total
-                ? `${total} ${total === 1 ? "source" : "sources"} ready — study tools are live`
-                : `${ready} of ${total} ready — processing the rest`
-          }
+    <View style={styles.feature}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${item.title}. ${detail}`}
+        onPress={openSet}
+        style={({ pressed }) => [styles.hero, pressed && styles.pressed]}
+      >
+        <View style={styles.heroCopy}>
+          <Text style={styles.eyebrow}>LATEST SET</Text>
+          <Text style={styles.heroTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <Text style={styles.heroDetail}>{detail}</Text>
+          <View style={styles.open}>
+            <Text style={styles.openText}>Open set</Text>
+            <SymbolView
+              name={{ ios: "arrow.right", android: "arrow_forward" }}
+              tintColor={palette.primaryInk}
+              size={18}
+            />
+          </View>
+        </View>
+        <Image
+          source={mascot}
+          style={styles.mascot}
+          contentFit="contain"
+          accessible={false}
         />
-      ) : (
-        <Text style={styles.poolNote}>
-          No sources yet — add one to light up study tools.
-        </Text>
-      )}
-
-      <Button
-        title="Continue studying"
-        onPress={() =>
-          router.push({
-            pathname: "/(app)/study-set/[id]",
-            params: { id: setId },
-          })
-        }
-      />
-
-      {resumeTarget || latestSummary ? (
+      </Pressable>
+      {resume || summary ? (
         <View style={styles.resumeRow}>
-          {resumeTarget ? (
+          {resume ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={resumeTarget.label}
-              onPress={() => router.push(resumeTarget)}
+              onPress={() =>
+                router.push({
+                  pathname: chat ? "/(app)/chat/[id]" : "/(app)/deck/[id]",
+                  params: { id: resume.id, studySetId: item.id },
+                })
+              }
               style={({ pressed }) => [
                 styles.resumeChip,
                 pressed && styles.pressed,
@@ -266,28 +289,22 @@ function ContinuePanel({ setId, title }: { setId: string; title: string }) {
             >
               <SymbolView
                 name={
-                  latestChat
+                  chat
                     ? { ios: "bubble.left", android: "chat_bubble" }
                     : { ios: "square.stack.3d.up", android: "style" }
                 }
                 tintColor={palette.primary}
-                size={16}
+                size={17}
               />
-              <Text numberOfLines={1} style={styles.resumeText}>
-                {resumeTarget.label}
+              <Text style={styles.linkText}>
+                {chat ? "Resume chat" : "Review deck"}
               </Text>
             </Pressable>
           ) : null}
-          {latestSummary ? (
-            <View style={styles.resumeStatus}>
-              <View
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-                style={[styles.statusDot, { backgroundColor: palette.success }]}
-              />
-              <Text numberOfLines={1} style={styles.resumeStatusText}>
-                Summary ready
-              </Text>
+          {summary ? (
+            <View style={styles.status}>
+              <View style={styles.statusDot} />
+              <Text style={styles.statusText}>Summary ready</Text>
             </View>
           ) : null}
         </View>
@@ -298,48 +315,90 @@ function ContinuePanel({ setId, title }: { setId: string; title: string }) {
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    header: { flexDirection: "row", alignItems: "center", gap: 12 },
-    greeting: { flex: 1, gap: 4 },
-    title: {
-      color: palette.ink,
-      fontSize: type.title.fontSize,
-      fontWeight: "800",
-      letterSpacing: type.title.letterSpacing,
+    content: { gap: 24, flexGrow: 1 },
+    section: { gap: 12 },
+    sectionHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
     },
-    subtitle: { color: palette.muted, fontSize: 15, lineHeight: 21 },
-    avatarButton: { borderRadius: 22 },
-    pressed: { opacity: 0.7, transform: [{ scale: 0.96 }] },
-    pool: {
-      gap: 12,
-      backgroundColor: palette.surface,
-      borderRadius: radius.xl,
-      padding: 18,
+    sectionTitle: { ...type.h2, color: palette.ink, flexShrink: 1 },
+    link: { flexDirection: "row", alignItems: "center", gap: 2 },
+    linkText: { ...type.h3, fontSize: 14, color: palette.primary },
+    pressed: { opacity: 0.72 },
+    actions: { flexDirection: "row", gap: 10 },
+    shortcut: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 14,
+      paddingHorizontal: 3,
       borderWidth: 1,
       borderColor: palette.line,
-      borderTopWidth: 3,
-      borderTopColor: palette.primary,
+      borderRadius: radius.lg,
+      backgroundColor: palette.surface,
+      gap: 9,
     },
-    poolHeader: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 12,
+    shortcutIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    poolTitle: {
-      flex: 1,
+    shortcutText: {
+      ...type.h3,
       color: palette.ink,
-      fontSize: type.h2.fontSize,
-      fontWeight: "800",
+      fontSize: 14,
+      textAlign: "center",
     },
-    poolLink: { color: palette.primary, fontWeight: "700", fontSize: 14 },
-    poolNote: { color: palette.muted, fontSize: 14, lineHeight: 20 },
+    feature: { backgroundColor: palette.feature, borderRadius: radius.xl },
+    hero: {
+      flexDirection: "row",
+      paddingLeft: 20,
+      paddingVertical: 21,
+      paddingRight: 10,
+      alignItems: "center",
+      gap: 4,
+    },
+    heroCopy: { flex: 1, alignItems: "flex-start" },
+    eyebrow: {
+      fontFamily: type.h3.fontFamily,
+      fontSize: 11,
+      color: palette.primaryDeep,
+      letterSpacing: 1.4,
+      marginBottom: 6,
+    },
+    heroTitle: { ...type.title, color: palette.ink, lineHeight: 31 },
+    heroDetail: { ...type.caption, color: palette.body, marginTop: 5 },
+    open: {
+      marginTop: 17,
+      flexDirection: "row",
+      gap: 8,
+      alignItems: "center",
+      minHeight: 44,
+      paddingHorizontal: 18,
+      backgroundColor: palette.primary,
+      borderRadius: radius.pill,
+    },
+    openText: {
+      ...type.h3,
+      fontSize: 15,
+      color: palette.primaryInk,
+      flexShrink: 1,
+    },
+    mascot: { width: "43%", maxWidth: 180, aspectRatio: 1 },
     resumeRow: {
       flexDirection: "row",
       alignItems: "center",
       flexWrap: "wrap",
       gap: 8,
+      paddingHorizontal: 16,
+      paddingBottom: 14,
     },
     resumeChip: {
+      backgroundColor: palette.surface,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
@@ -347,34 +406,44 @@ const makeStyles = (palette: Palette) =>
       minHeight: 44,
       paddingHorizontal: 14,
       borderRadius: radius.pill,
-      backgroundColor: palette.primarySoft,
-      flexShrink: 1,
     },
-    resumeText: {
-      color: palette.primary,
-      fontSize: 14,
-      fontWeight: "800",
-      flexShrink: 1,
-    },
-    resumeStatus: {
-      minHeight: 44,
+    status: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      minHeight: 44,
       gap: 6,
       paddingHorizontal: 4,
-      flexShrink: 1,
     },
-    statusDot: { width: 8, height: 8, borderRadius: 4 },
-    resumeStatusText: {
+    statusDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: palette.success,
+    },
+    statusText: { ...type.caption, color: palette.body },
+    welcome: {
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      paddingBottom: 40,
+    },
+    halo: {
+      backgroundColor: palette.feature,
+      width: 208,
+      height: 208,
+      borderRadius: 104,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 18,
+    },
+    welcomeImage: { width: 186, height: 186 },
+    welcomeTitle: { ...type.title, color: palette.ink, textAlign: "center" },
+    welcomeText: {
+      ...type.body,
       color: palette.muted,
-      fontSize: 13,
-      fontWeight: "700",
-      lineHeight: 18,
-      flexShrink: 1,
+      textAlign: "center",
+      maxWidth: 310,
     },
-    cardTitle: { color: palette.ink, fontSize: 18, fontWeight: "800" },
-    cardBody: { color: palette.muted, fontSize: 14, lineHeight: 20 },
-    captureRow: { flexDirection: "row", gap: 10 },
-    captureFlex: { flex: 1 },
+    firstAction: { marginTop: 12, width: "100%", maxWidth: 320 },
   });

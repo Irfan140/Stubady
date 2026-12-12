@@ -1,38 +1,25 @@
-import { Link, router } from "expo-router";
+import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useMemo } from "react";
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, RefreshControl, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  Avatar,
+  TabHeading,
   Button,
   EmptyState,
   ErrorState,
   LoadingState,
-  ProgressLine,
   Screen,
   useUiStyles,
 } from "@/components/ui";
-import { useSources, useStudySets } from "@/features/study/api";
-import { useSessionUser } from "@/lib/auth-client";
-import type { StudySet } from "@/features/study/types";
+import { useStudySets } from "@/features/study/api";
+import { StudySetRow } from "@/features/study/components/study-set-row";
 import { useTheme } from "@/stores/theme-store";
-import { radius, type, type Palette } from "@/theme";
 
 export default function Library() {
   const { palette } = useTheme();
   const ui = useUiStyles();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
   const insets = useSafeAreaInsets();
-  const { user } = useSessionUser();
   const query = useStudySets();
 
   if (query.isPending) return <LoadingState label="Opening your library…" />;
@@ -53,12 +40,12 @@ export default function Library() {
   return (
     <Screen>
       <FlatList
-        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[
           ui.content,
           {
-            paddingTop: Math.max(insets.top, 16) + 4,
-            paddingBottom: 24,
+            paddingTop: insets.top + 16,
+            paddingBottom: Math.max(insets.bottom, 24),
+            gap: 12,
             flexGrow: sets.length === 0 ? 1 : undefined,
           },
         ]}
@@ -71,7 +58,7 @@ export default function Library() {
         onEndReachedThreshold={0.4}
         refreshControl={
           <RefreshControl
-            refreshing={false}
+            refreshing={query.isRefetching && !query.isFetchingNextPage}
             tintColor={palette.primary}
             onRefresh={() => {
               void query.refetch();
@@ -79,28 +66,21 @@ export default function Library() {
           />
         }
         ListHeaderComponent={
-          <View style={styles.header}>
-            <View style={styles.heading}>
-              <Text style={styles.title}>Library</Text>
-              <Text style={styles.subtitle}>
-                {sets.length === 0
-                  ? "Every subject gets its own revision space."
-                  : `${sets.length} ${sets.length === 1 ? "set" : "sets"} — readiness at a glance.`}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open settings"
-              hitSlop={8}
-              onPress={() => router.push("/(app)/settings")}
-              style={({ pressed }) => [pressed && styles.pressed]}
-            >
-              <Avatar
-                imageUrl={user?.imageUrl}
-                name={user?.fullName}
-                size={44}
+          <View style={{ gap: 20, marginBottom: 8 }}>
+            <TabHeading title="Library" />
+            {sets.length > 0 ? (
+              <Button
+                title="New study set"
+                icon={
+                  <SymbolView
+                    name={{ ios: "plus", android: "add" }}
+                    size={20}
+                    tintColor={palette.primaryInk}
+                  />
+                }
+                onPress={() => router.push("/(app)/new-study-set")}
               />
-            </Pressable>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -113,7 +93,7 @@ export default function Library() {
               />
             }
             title="No study sets yet"
-            message="Create one per subject or exam. Sources, chats, summaries, and decks all live inside it."
+            message="Keep notes, chats and flashcards for each subject together."
             action={
               <Button
                 title="Create a study set"
@@ -122,93 +102,8 @@ export default function Library() {
             }
           />
         }
-        renderItem={({ item }) => <LibraryRow item={item} />}
+        renderItem={({ item }) => <StudySetRow item={item} />}
       />
     </Screen>
   );
 }
-
-/** One set with its live readiness — the row that tells you where to go. */
-function LibraryRow({ item }: { item: StudySet }) {
-  const { palette } = useTheme();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
-  const sources = useSources(item.id);
-  const total = sources.items.length;
-  const ready = sources.items.filter((s) => s.status === "ready").length;
-  const stuck = sources.items.filter((s) => s.status === "failed").length;
-
-  return (
-    <Link
-      href={{ pathname: "/(app)/study-set/[id]", params: { id: item.id } }}
-      asChild
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${item.title}`}
-        style={({ pressed }) => [pressed && styles.pressed]}
-      >
-        <View style={styles.row}>
-          <View style={styles.rowMain}>
-            <Text numberOfLines={2} style={styles.rowTitle}>
-              {item.title}
-            </Text>
-            {sources.isPending ? (
-              <Text style={styles.rowMeta}>Checking sources…</Text>
-            ) : total === 0 ? (
-              <Text style={styles.rowMeta}>Empty — add your first source</Text>
-            ) : (
-              <ProgressLine
-                ready={ready}
-                total={total}
-                caption={
-                  stuck > 0
-                    ? `${ready}/${total} ready · ${stuck} failed`
-                    : ready === total
-                      ? `${total} ready`
-                      : `${ready}/${total} ready`
-                }
-              />
-            )}
-          </View>
-          <SymbolView
-            name={{ ios: "chevron.right", android: "chevron_right" }}
-            tintColor={palette.faint}
-            size={20}
-          />
-        </View>
-      </Pressable>
-    </Link>
-  );
-}
-
-const makeStyles = (palette: Palette) =>
-  StyleSheet.create({
-    header: { flexDirection: "row", alignItems: "center", gap: 12 },
-    heading: { flex: 1, gap: 4 },
-    title: {
-      color: palette.ink,
-      fontSize: type.title.fontSize,
-      fontWeight: "800",
-      letterSpacing: type.title.letterSpacing,
-    },
-    subtitle: { color: palette.muted, fontSize: 15, lineHeight: 21 },
-    pressed: { opacity: 0.7 },
-    row: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      backgroundColor: palette.surface,
-      borderRadius: radius.lg,
-      padding: 16,
-      borderWidth: 1,
-      borderColor: palette.line,
-    },
-    rowMain: { flex: 1, gap: 8 },
-    rowTitle: {
-      color: palette.ink,
-      fontSize: 17,
-      lineHeight: 23,
-      fontWeight: "800",
-    },
-    rowMeta: { color: palette.muted, fontSize: 13, lineHeight: 18 },
-  });

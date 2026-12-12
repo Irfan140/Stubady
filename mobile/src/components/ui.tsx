@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Image as ExpoImage } from "expo-image";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useSessionUser } from "@/lib/auth-client";
 import { hapticLight, hapticSelection } from "@/lib/haptics";
 import { useTheme } from "@/stores/theme-store";
 import { radius, shadow, type, type Palette } from "@/theme";
@@ -119,6 +120,7 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       onPress={() => {
         hapticLight();
@@ -183,20 +185,38 @@ export function Chip({ label }: { label: string }) {
 export function TextField({
   label,
   error,
+  onFocus,
+  onBlur,
   ...props
 }: { label: string; error?: string } & React.ComponentProps<typeof TextInput>) {
   const { palette } = useTheme();
   const styles = useUiStyles();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
         {...props}
-        style={styles.input}
+        accessibilityLabel={label}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
+        style={[
+          styles.input,
+          props.multiline && styles.multiline,
+          focused && styles.inputFocused,
+          error && styles.inputInvalid,
+          props.style,
+        ]}
         placeholder={props.placeholder ?? label}
         placeholderTextColor={palette.faint}
       />
-      <Text style={styles.fieldError}>{error}</Text>
+      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
     </View>
   );
 }
@@ -228,6 +248,40 @@ export function Avatar({
       <Text style={[styles.avatarText, { fontSize: size * 0.34 }]}>
         {initials || "S"}
       </Text>
+    </View>
+  );
+}
+
+export function TabHeading({
+  title,
+  subtitle,
+}: {
+  title: string;
+  subtitle?: string;
+}) {
+  const { user } = useSessionUser();
+  const styles = useUiStyles();
+  return (
+    <View style={styles.tabHeader}>
+      <View style={styles.tabCopy}>
+        {subtitle ? <Text style={styles.tabSubtitle}>{subtitle}</Text> : null}
+        <Text
+          accessibilityRole="header"
+          numberOfLines={2}
+          style={styles.tabTitle}
+        >
+          {title}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open settings"
+        hitSlop={8}
+        onPress={() => router.push("/(app)/settings")}
+        style={({ pressed }) => pressed && styles.topBarButtonPressed}
+      >
+        <Avatar imageUrl={user?.imageUrl} name={user?.fullName} size={46} />
+      </Pressable>
     </View>
   );
 }
@@ -317,6 +371,9 @@ export function Segmented<T extends string>({
             ]}
           >
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={[
                 styles.segmentText,
                 selected && styles.segmentTextSelected,
@@ -444,7 +501,13 @@ export function useUiStyles() {
 const createUiStyles = (palette: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.bg },
-    content: { padding: 20, gap: 16 },
+    content: {
+      padding: 20,
+      gap: 18,
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+    },
     center: {
       alignItems: "center",
       justifyContent: "center",
@@ -468,15 +531,14 @@ const createUiStyles = (palette: Palette) =>
       width: 72,
       height: 72,
       borderRadius: 36,
-      backgroundColor: palette.pool,
+      backgroundColor: palette.primarySoft,
       alignItems: "center",
       justifyContent: "center",
       marginBottom: 6,
     },
     emptyTitle: {
       color: palette.ink,
-      fontSize: type.h2.fontSize,
-      fontWeight: "800",
+      ...type.h2,
       textAlign: "center",
     },
     emptyMessage: {
@@ -491,7 +553,7 @@ const createUiStyles = (palette: Palette) =>
       backgroundColor: palette.surface,
       borderRadius: radius.lg,
       padding: 16,
-      gap: 10,
+      gap: 14,
       borderWidth: 1,
       borderColor: palette.line,
     },
@@ -513,14 +575,20 @@ const createUiStyles = (palette: Palette) =>
       borderWidth: 1,
       borderColor: palette.line,
     },
-    avatarFallback: { alignItems: "center", justifyContent: "center" },
-    avatarText: { color: palette.primary, fontWeight: "800" },
+    avatarFallback: {
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.primarySoft,
+      borderColor: palette.primarySoft,
+    },
+    avatarText: { color: palette.primaryDeep, fontFamily: type.h3.fontFamily },
     button: {
       minHeight: 52,
       borderRadius: radius.md,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
       backgroundColor: palette.primary,
       ...shadow.raised,
     },
@@ -531,7 +599,7 @@ const createUiStyles = (palette: Palette) =>
       gap: 8,
     },
     secondaryButton: {
-      backgroundColor: "transparent",
+      backgroundColor: palette.surface,
       borderWidth: 1,
       borderColor: palette.line,
       boxShadow: "none",
@@ -546,16 +614,14 @@ const createUiStyles = (palette: Palette) =>
     disabled: { opacity: 0.5 },
     buttonText: {
       color: palette.primaryInk,
-      fontSize: 16,
-      fontWeight: "700",
-      letterSpacing: -0.2,
+      ...type.h3,
       textAlign: "center",
       flexShrink: 1,
     },
     secondaryText: { color: palette.ink },
     dangerText: { color: palette.danger },
-    field: { gap: 6 },
-    label: { color: palette.body, fontSize: 13, fontWeight: "700" },
+    field: { gap: 8 },
+    label: { color: palette.ink, fontSize: 14, fontFamily: type.h3.fontFamily },
     input: {
       borderWidth: 1,
       borderColor: palette.line,
@@ -566,7 +632,14 @@ const createUiStyles = (palette: Palette) =>
       fontSize: 16,
       backgroundColor: palette.inputBg,
     },
-    fieldError: { minHeight: 18, color: palette.danger, fontSize: 12 },
+    multiline: { minHeight: 116, maxHeight: 212, paddingVertical: 14 },
+    inputFocused: { borderColor: palette.primary },
+    inputInvalid: { borderColor: palette.danger },
+    fieldError: { lineHeight: 17, color: palette.danger, fontSize: 12 },
+    tabHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+    tabCopy: { flex: 1, gap: 3 },
+    tabTitle: { ...type.display, color: palette.ink },
+    tabSubtitle: { ...type.caption, fontWeight: "500", color: palette.muted },
     topBar: {
       flexDirection: "row",
       alignItems: "center",
@@ -587,8 +660,8 @@ const createUiStyles = (palette: Palette) =>
     topBarTitle: {
       flex: 1,
       color: palette.ink,
-      fontSize: 17,
-      fontWeight: "700",
+      ...type.h3,
+      fontSize: 18,
       textAlign: "center",
     },
     topBarAction: {
@@ -606,25 +679,31 @@ const createUiStyles = (palette: Palette) =>
       padding: 4,
     },
     segment: {
-      flex: 1,
+      flexGrow: 1,
+      flexShrink: 1,
       minHeight: 44,
       borderRadius: radius.md,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 6,
+      paddingHorizontal: 2,
     },
     segmentSelected: { backgroundColor: palette.primarySoft },
     segmentPressed: { backgroundColor: palette.pool },
-    segmentText: { color: palette.muted, fontSize: 13, fontWeight: "600" },
-    segmentTextSelected: { color: palette.primary, fontWeight: "800" },
+    segmentText: {
+      color: palette.muted,
+      fontSize: 13,
+      fontFamily: type.h3.fontFamily,
+      textAlign: "center",
+    },
+    segmentTextSelected: { color: palette.primaryDeep },
     progressWrap: { gap: 6 },
     progressTrack: {
-      height: 4,
-      borderRadius: 2,
+      height: 6,
+      borderRadius: 3,
       backgroundColor: palette.line,
       overflow: "hidden",
     },
-    progressFill: { height: 4, borderRadius: 2 },
+    progressFill: { height: 6, borderRadius: 3 },
     progressCaption: { color: palette.muted, fontSize: 13, lineHeight: 18 },
     sheetBackdrop: {
       flex: 1,
@@ -656,8 +735,7 @@ const createUiStyles = (palette: Palette) =>
     sheetTitle: {
       flex: 1,
       color: palette.ink,
-      fontSize: 19,
-      fontWeight: "800",
+      ...type.h2,
     },
     sheetClose: {
       width: 44,

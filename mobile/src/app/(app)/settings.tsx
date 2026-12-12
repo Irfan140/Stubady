@@ -22,7 +22,7 @@ import {
 import { hapticSelection, hapticWarning } from "@/lib/haptics";
 import { signOut, useSessionUser } from "@/lib/auth-client";
 import { useTheme, type ThemePreference } from "@/stores/theme-store";
-import { radius, type Palette } from "@/theme";
+import { radius, type, type Palette } from "@/theme";
 
 const APPEARANCE_OPTIONS: {
   value: ThemePreference;
@@ -67,7 +67,7 @@ export default function Settings() {
           ui.content,
           {
             paddingTop: Math.max(insets.top, 12) + 4,
-            paddingBottom: 32,
+            paddingBottom: Math.max(insets.bottom, 24),
           },
         ]}
       >
@@ -75,9 +75,14 @@ export default function Settings() {
         <Card style={styles.profileCard}>
           <View style={styles.profileTop}>
             <Avatar imageUrl={user?.imageUrl} name={user?.fullName} size={56} />
-            <Text style={styles.name} numberOfLines={1}>
-              {user?.fullName ?? "Student"}
-            </Text>
+            <View style={styles.rowCopy}>
+              <Text style={styles.name} numberOfLines={1}>
+                {user?.fullName ?? "Student"}
+              </Text>
+              <Text selectable numberOfLines={1} style={styles.email}>
+                {user?.email}
+              </Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Edit profile"
@@ -88,12 +93,13 @@ export default function Settings() {
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.editText}>Edit ›</Text>
+              <SymbolView
+                name={{ ios: "pencil", android: "edit" }}
+                size={20}
+                tintColor={palette.primary}
+              />
             </Pressable>
           </View>
-          <Text selectable style={styles.email}>
-            {user?.email ?? "No email available"}
-          </Text>
         </Card>
         <Card>
           <Text style={styles.cardTitle}>Appearance</Text>
@@ -111,9 +117,21 @@ export default function Settings() {
                 }}
                 style={({ pressed }) => [
                   styles.optionRow,
+                  selected && styles.selected,
                   pressed && styles.pressed,
                 ]}
               >
+                <SymbolView
+                  name={
+                    option.value === "light"
+                      ? { ios: "sun.max", android: "light_mode" }
+                      : option.value === "dark"
+                        ? { ios: "moon", android: "dark_mode" }
+                        : { ios: "circle.lefthalf.filled", android: "contrast" }
+                  }
+                  size={21}
+                  tintColor={selected ? palette.primary : palette.body}
+                />
                 <View style={styles.rowCopy}>
                   <Text style={styles.rowTitle}>{option.title}</Text>
                   <Text style={styles.rowSubtitle}>{option.subtitle}</Text>
@@ -152,10 +170,17 @@ const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     profileCard: { gap: 10 },
     profileTop: { flexDirection: "row", alignItems: "center", gap: 12 },
-    name: { flex: 1, color: palette.ink, fontSize: 20, fontWeight: "800" },
+    name: { color: palette.ink, ...type.h2 },
     email: { color: palette.muted, fontSize: 14, lineHeight: 20 },
-    editRow: { minHeight: 44, justifyContent: "center" },
-    editText: { color: palette.primary, fontSize: 14, fontWeight: "800" },
+    editRow: {
+      height: 44,
+      width: 44,
+      borderRadius: 22,
+      backgroundColor: palette.primarySoft,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    selected: { backgroundColor: palette.primarySoft },
     rowCopy: { flex: 1, gap: 2 },
     rowTitle: { color: palette.ink, fontSize: 16, fontWeight: "700" },
     rowSubtitle: { color: palette.muted, fontSize: 13, lineHeight: 18 },
@@ -164,10 +189,11 @@ const makeStyles = (palette: Palette) =>
       alignItems: "center",
       gap: 12,
       minHeight: 56,
-      paddingHorizontal: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       borderRadius: radius.md,
     },
-    cardTitle: { color: palette.ink, fontSize: 18, fontWeight: "800" },
+    cardTitle: { color: palette.ink, ...type.h2 },
     about: { color: palette.muted, fontSize: 14, lineHeight: 20 },
     version: { color: palette.faint, fontSize: 12, fontWeight: "600" },
     pressed: { opacity: 0.7 },

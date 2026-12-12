@@ -4,11 +4,12 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Sheet } from "@/components/ui";
 import { useTheme } from "@/stores/theme-store";
-import { radius, type Palette } from "@/theme";
+import { radius, type, type Palette } from "@/theme";
 import { PdfSourceForm } from "./pdf-source-form";
 import { SourceForm } from "./source-form";
+import { SourceIcon, sourceLabels } from "./source-icon";
 
-type Mode = "pick" | "pdf" | "note" | "web";
+type Mode = "pick" | keyof typeof sourceLabels;
 
 type Mutation = {
   mutateAsync: (
@@ -20,20 +21,17 @@ type Mutation = {
   error: Error | null;
 };
 
-/**
- * One intake sheet for every source kind. PDF keeps its upload state
- * machine; notes and web share one form — the old three-modal maze folds
- * into a single lit panel.
- */
 export function IntakeSheet({
   visible,
   onClose,
   studySetId,
+  studySetTitle,
   mutation,
 }: {
   visible: boolean;
   onClose: () => void;
   studySetId: string;
+  studySetTitle: string;
   mutation: Mutation;
 }) {
   const { palette } = useTheme();
@@ -59,22 +57,22 @@ export function IntakeSheet({
     >
       {mode === "pick" ? (
         <View style={styles.options}>
+          <Text style={styles.destination} numberOfLines={2}>
+            Adding to {studySetTitle}
+          </Text>
           <IntakeOption
-            icon={{ ios: "doc.fill", android: "picture_as_pdf" }}
-            title="PDF document"
+            kind="pdf"
             body="Readings and slides, up to 25 MB"
             onPress={() => setMode("pdf")}
           />
           <IntakeOption
-            icon={{ ios: "note.text", android: "edit_note" }}
-            title="Note"
+            kind="note"
             body="Paste or type directly"
             onPress={() => setMode("note")}
           />
           <IntakeOption
-            icon={{ ios: "link", android: "link" }}
-            title="Web page"
-            body="Drop in a link"
+            kind="web"
+            body="Paste a link to an article"
             onPress={() => setMode("web")}
           />
         </View>
@@ -98,18 +96,17 @@ export function IntakeSheet({
 }
 
 function IntakeOption({
-  icon,
-  title,
+  kind,
   body,
   onPress,
 }: {
-  icon: React.ComponentProps<typeof SymbolView>["name"];
-  title: string;
+  kind: keyof typeof sourceLabels;
   body: string;
   onPress: () => void;
 }) {
   const { palette } = useTheme();
   const styles = useMemo(() => makeStyles(palette), [palette]);
+  const title = sourceLabels[kind];
   return (
     <Pressable
       accessibilityRole="button"
@@ -117,9 +114,7 @@ function IntakeOption({
       onPress={onPress}
       style={({ pressed }) => [styles.option, pressed && styles.pressed]}
     >
-      <View style={styles.optionIcon}>
-        <SymbolView name={icon} tintColor={palette.primary} size={22} />
-      </View>
+      <SourceIcon kind={kind} />
       <View style={styles.optionCopy}>
         <Text style={styles.optionTitle}>{title}</Text>
         <Text style={styles.optionBody}>{body}</Text>
@@ -136,6 +131,7 @@ function IntakeOption({
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     options: { gap: 8 },
+    destination: { ...type.body, color: palette.muted, marginBottom: 6 },
     option: {
       flexDirection: "row",
       alignItems: "center",
@@ -144,20 +140,12 @@ const makeStyles = (palette: Palette) =>
       paddingHorizontal: 12,
       paddingVertical: 10,
       borderRadius: radius.md,
-      backgroundColor: palette.pool,
-    },
-    pressed: { opacity: 0.7 },
-    optionIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: radius.md,
       backgroundColor: palette.surface,
       borderWidth: 1,
       borderColor: palette.line,
-      alignItems: "center",
-      justifyContent: "center",
     },
+    pressed: { opacity: 0.7 },
     optionCopy: { flex: 1, gap: 2 },
-    optionTitle: { color: palette.ink, fontSize: 16, fontWeight: "800" },
+    optionTitle: { color: palette.ink, ...type.h3 },
     optionBody: { color: palette.muted, fontSize: 13, lineHeight: 18 },
   });

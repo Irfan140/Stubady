@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { replaceNullBytes } from "../utils/source-text.utils";
+
 /**
  * Note, web, and PDF sources are supported. PDF bytes are uploaded through
  * the dedicated presigned R2 flow below.
@@ -8,7 +10,12 @@ export const createSourceSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("note"),
     studySetId: z.string().uuid(),
-    content: z.string().trim().min(1, "content is required").max(100_000),
+    content: z
+      .string()
+      .overwrite(replaceNullBytes)
+      .trim()
+      .min(1, "content is required")
+      .max(100_000),
   }),
   z.object({
     type: z.literal("web"),
